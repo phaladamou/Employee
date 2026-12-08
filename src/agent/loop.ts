@@ -52,15 +52,15 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
     const formatted = initialMessages.map((m) => "[Message from " + m.fromAddress + "]: " + m.content).join("\n\n");
     const inputType = classifyInput(formatted);
     if (inputType === "mission") {
-      log(config, "[MISSION] Input classifié comme mission");
+      log(config, "[MISSION] Input classified as mission");
       const goal: Goal = { id: ulid(), title: formatted.substring(0, 100), description: formatted, status: "active", strategy: null, rootTasks: [], createdAt: new Date().toISOString(), deadline: null };
       await missionControl.startMission(goal);
-      log(config, "[MISSION CONTROL] Mission démarrée: " + goal.id);
+      log(config, "[MISSION CONTROL] Mission started: " + goal.id);
       plan = createPlan(goal.id, goal.description);
-      log(config, "[PLAN] Plan créé avec " + plan.tasks.length + " tâches");
+      log(config, "[PLAN] Plan created with " + plan.tasks.length + " tasks");
       const wm = new WorkingMemoryManager(db.raw);
       wm.add({ sessionId: "default", content: "Mission: " + goal.title, contentType: "goal", priority: 1.0 });
-      log(config, "[MEMORY] Mission ajoutée à la working memory");
+      log(config, "[MEMORY] Mission added to working memory");
       pendingInput = { content: formatted, source: "inbox" };
     } else {
       pendingInput = { content: formatted, source: "inbox" };
@@ -84,7 +84,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         if (memories.totalTokens > 0) {
           const filtered = filterRelevantMemories(memories, pendingInput?.content || "", 2000);
           memoryBlock = formatMemoryBlock(filtered);
-          log(config, "[MEMORY] " + memoryBlock.length + " chars filtrés et injectés");
+          log(config, "[MEMORY] " + memoryBlock.length + " chars filtered and injected");
         }
       } catch { }
 
@@ -120,19 +120,19 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         const progressEval = evaluateProgress("exit_code: 0 stdout: " + (obs.stdout || ""), currentInput?.content || "");
         if (progressEval.objectiveSatisfied && plan && isPlanComplete(plan)) {
           missionControl.completeMission();
-          log(config, "[MISSION] Mission complétée après observation et vérification");
+          log(config, "[MISSION] Mission completed after observation and verification");
           running = false;
           db.setAgentState("sleeping");
           onStateChange?.("sleeping");
         } else {
-          log(config, "[PROGRESS] Objectif non satisfait, on continue...");
-          const nextTask = getNextTask(plan);
+          log(config, "[PROGRESS] Objective not satisfied, continuing...");
+          const nextTask = plan ? getNextTask(plan) : null;
           if (nextTask) {
             log(config, "[TASK] " + nextTask.description);
-            pendingInput = { content: "Tâche suivante: " + nextTask.description, source: "system" };
+            pendingInput = { content: "Next task: " + nextTask.description, source: "system" };
           } else {
-            log(config, "[TASK] Aucune tâche restante");
-            pendingInput = { content: "Toutes les tâches sont-elles terminées ?", source: "system" };
+            log(config, "[TASK] No remaining tasks");
+            pendingInput = { content: "Are all tasks completed?", source: "system" };
           }
         }
       }
@@ -152,14 +152,14 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   }
 
   if (maxTurns === 0) {
-    log(config, "[MAX TURNS] Maximum de tours atteint");
+    log(config, "[MAX TURNS] Maximum turns reached");
     db.setAgentState("sleeping");
     onStateChange?.("sleeping");
   }
 
   const mm = new MemoryManager(db.raw);
   const dedup = mm.deduplicate();
-  if (dedup > 0) log(config, "[MEMORY] " + dedup + " doublons supprimés");
+  if (dedup > 0) log(config, "[MEMORY] " + dedup + " duplicates removed");
 
   log(config, "[LOOP END] Agent loop finished.");
 }
