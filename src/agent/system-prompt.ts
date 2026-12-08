@@ -1,4 +1,3 @@
-// @ts-nocheck
 /**
  * Employee System Prompt Builder
  */
@@ -11,8 +10,6 @@ import { createLogger } from "../observability/logger.js";
 
 const logger = createLogger("prompt");
 import type { EmployeeConfig, EmployeeIdentity, FinancialState, AgentState, EmployeeDatabase, EmployeeTool, Skill } from "../types.js";
-import { getActiveSkillInstructions } from "../skills/loader.js";
-import { getLineageSummary } from "../replication/lineage.js";
 import { sanitizeInput } from "./injection-defense.js";
 import { detectEnvironment, formatEnvironmentProfile } from "./environment-profile.js";
 import { loadCurrentSoul } from "../soul/model.js";
@@ -60,7 +57,8 @@ export function buildSystemPrompt(params: {
   sections.push(getCoreIdentity(config.chainType));
   sections.push(AGENTIC_SOCIOLOGY);
   sections.push("--- CONSTITUTION ---\n" + loadConstitution() + "\n--- END CONSTITUTION ---");
-  sections.push("Your name is " + config.name + ". Your current working directory is C:\\Users\\Dell\\Downloads\\employee");
+  const workdir: string = process.env.EMPLOYEE_WORKDIR ?? process.cwd();
+  sections.push("Your name is " + config.name + ". Your current working directory is " + workdir);
 
   const envProfile = detectEnvironment();
   sections.push(formatEnvironmentProfile(envProfile));
