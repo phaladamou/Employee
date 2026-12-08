@@ -19,6 +19,7 @@ import { WorkingMemoryManager } from "../memory/working.js";
 import { MemoryManager } from "../memory/memory-manager.js";
 import { filterRelevantMemories } from "../memory/memory-filter.js";
 import { createPlan, getNextTask, markTaskCompleted, isPlanComplete } from "../orchestration/mission-plan.js";
+import { generateFollowUps } from "../orchestration/suggestions.js";
 
 const logger = createLogger("loop");
 
@@ -45,6 +46,20 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   log(config, "[WAKE UP] " + config.name + " is alive.");
 
   let plan: any = null;
+  let missionText = "";
+  let missionCompleted = false;
+  const lastResults: string[] = [];
+  const emitSuggestions = async (outcome: "completed" | "unfinished"): Promise<void> => {
+    const items = await generateFollowUps(inference, missionText || "(unknown mission)", outcome, lastResults.slice(-3));
+    if (items.length === 0) return;
+    log(config, "[SUGGESTIONS] What's next?\n" + items.map((s, i) => "  " + (i + 1) + ". " + s).join("\n"));
+    try {
+      const wm = new WorkingMemoryManager(db.raw);
+      wm.add({ sessionId: "default", content: "Follow-up suggestions: " + items.join(" | "), contentType: "note", priority: 0.5 });
+    } catch {
+      // Suggestions display matters; memory persistence is best-effort.
+    }
+  };
   const initialMessages = claimInboxMessages(db.raw, 10);
   let pendingInput: { content: string; source: string } | undefined;
 
@@ -61,6 +76,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       const wm = new WorkingMemoryManager(db.raw);
       wm.add({ sessionId: "default", content: "Mission: " + goal.title, contentType: "goal", priority: 1.0 });
       log(config, "[MEMORY] Mission added to working memory");
+      missionText = formatted;
       pendingInput = { content: formatted, source: "inbox" };
     } else {
       pendingInput = { content: formatted, source: "inbox" };
@@ -131,6 +147,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
             });
         missionControl.recordObservation("Tool: " + toolName + " executed");
         log(config, formatObservation(obs));
+        lastResults.push(toolName + ": " + (obs.stdout || obs.stderr || "(empty)"));
+        if (lastResults.length > 3) lastResults.shift();
         if (plan && plan.tasks.length > 0) {
           const currentTask = plan.tasks.find((t: any) => !t.completed);
           if (currentTask) {
@@ -142,6 +160,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         if (progressEval.objectiveSatisfied && plan && isPlanComplete(plan)) {
           missionControl.completeMission();
           log(config, "[MISSION] Mission completed after observation and verification");
+          missionCompleted = true;
+          await emitSuggestions("completed");
           running = false;
           db.setAgentState("sleeping");
           onStateChange?.("sleeping");
@@ -180,6 +200,10 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
     log(config, "[MAX TURNS] Maximum turns reached");
     db.setAgentState("sleeping");
     onStateChange?.("sleeping");
+  }
+
+  if (plan && !missionCompleted) {
+    await emitSuggestions("unfinished");
   }
 
   const mm = new MemoryManager(db.raw);
