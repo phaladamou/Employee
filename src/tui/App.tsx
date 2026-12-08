@@ -4,6 +4,7 @@ import TextInput from "ink-text-input";
 
 import type { AgentLoopEvent } from "../agent/loop-events.js";
 import { eventToLines, makeLine, type ChatLine } from "./lines.js";
+import { parseInlineMarkdown } from "./markdown.js";
 
 export interface TuiRunner {
   submitMission(mission: string, onEvent: (event: AgentLoopEvent) => void): Promise<void>;
@@ -73,6 +74,38 @@ function StepView({ step }: { step: StepBlock }): React.JSX.Element {
   return <Text dimColor>✓ {step.tool} · {step.durationMs}ms</Text>;
 }
 
+/** LLM prose only (agent + thoughts): headers, bold, italic, code, strike. */
+function RichText({ text }: { text: string }): React.JSX.Element {
+  const lines = text.split("\n");
+  return (
+    <Text>
+      {lines.map((content, li) => {
+        const header = /^#{1,3}\s+(.*)$/.exec(content);
+        return (
+          <Text key={li}>
+            {header ? (
+              <Text bold>{header[1]}</Text>
+            ) : (
+              parseInlineMarkdown(content).map((seg, si) => (
+                <Text
+                  key={si}
+                  bold={seg.bold || undefined}
+                  italic={seg.italic || undefined}
+                  strikethrough={seg.strike || undefined}
+                  color={seg.code ? "yellow" : undefined}
+                >
+                  {seg.text}
+                </Text>
+              ))
+            )}
+            {li < lines.length - 1 ? "\n" : ""}
+          </Text>
+        );
+      })}
+    </Text>
+  );
+}
+
 function LineView({ line, verbose, agentName }: { line: ChatLine; verbose: boolean; agentName: string }): React.JSX.Element | null {
   switch (line.kind) {
     case "user":
@@ -86,13 +119,17 @@ function LineView({ line, verbose, agentName }: { line: ChatLine; verbose: boole
       return (
         <Text>
           <Text bold>{agentName}: </Text>
-          {line.text}
+          <RichText text={line.text} />
         </Text>
       );
     case "thought":
       // Internal monologue: verbose mode only, dim italic.
       if (!verbose) return null;
-      return <Text dimColor italic>{line.text}</Text>;
+      return (
+        <Text dimColor italic>
+          <RichText text={line.text} />
+        </Text>
+      );
     case "tool":
     case "obs-ok":
     case "obs-fail":
@@ -120,6 +157,7 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuIndex, setMenuIndex] = useState(0);
   const [verbose, setVerbose] = useState(false);
+  const [streaming, setStreaming] = useState("");
   const menuItems = [MENU_CLEAR, MENU_INFO, `${MENU_VERBOSE}: ${verbose ? "on" : "off"}`, MENU_QUIT];
 
   const appendBlocks = useCallback((next: Block[]) => {
@@ -143,6 +181,13 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
       if (event.type === "state") {
         setAgentState(event.state);
         return;
+      }
+      if (event.type === "message-delta") {
+        setStreaming((prev) => (prev + event.delta).slice(-4000));
+        return;
+      }
+      if (event.type === "message") {
+        setStreaming("");
       }
       if (event.type === "tool") {
         blockCounter += 1;
@@ -188,6 +233,7 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
       appendLines([makeLine("user", text)]);
       setInput("");
       setSuggestions([]);
+      setStreaming("");
       setRunning(true);
       void runner
         .submitMission(text, handleEvent)
@@ -269,6 +315,15 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
               <LineView line={block.line} verbose={verbose} agentName={agentName} />
             </Box>
           ),
+        )}
+        {streaming !== "" && (
+          <Box>
+            <Text>
+              <Text bold>{agentName}: </Text>
+              <RichText text={streaming} />
+              <Text dimColor>▍</Text>
+            </Text>
+          </Box>
         )}
         {menuOpen && (
           <Box flexDirection="column" borderStyle="round" borderColor="cyan" paddingX={1} marginTop={1}>

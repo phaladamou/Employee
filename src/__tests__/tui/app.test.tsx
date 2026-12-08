@@ -75,6 +75,46 @@ describe("TUI App", () => {
     unmount();
   });
 
+  it("streams deltas into a live bubble finalized by the message", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("hi");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    runner.calls[0].onEvent({ type: "message-delta", delta: "Hel" });
+    runner.calls[0].onEvent({ type: "message-delta", delta: "lo" });
+    await tick();
+    expect(lastFrame() ?? "").toContain("Hello");
+    expect(lastFrame() ?? "").toContain("▍");
+    runner.calls[0].onEvent({ type: "message", text: "Hello" });
+    await tick();
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("Employee: Hello");
+    expect(frame).not.toContain("▍");
+    unmount();
+  });
+
+  it("renders markdown instead of showing markers", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("hi");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    runner.calls[0].onEvent({ type: "message", text: "**Exécuter des tâches** et `code`" });
+    await tick();
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("Exécuter des tâches");
+    expect(frame).not.toContain("**");
+    expect(frame).not.toContain("`");
+    unmount();
+  });
+
   it("renders agent answers and offers verbose in the menu", async () => {
     const runner = makeRunner();
     const { lastFrame, stdin, unmount } = render(
