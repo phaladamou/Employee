@@ -10,6 +10,7 @@ export type AgentLoopEvent =
   | { type: "mission-completed" }
   | { type: "suggestions"; items: string[] }
   | { type: "message"; text: string }
+  | { type: "message-delta"; delta: string }
   | { type: "error"; message: string };
 
 export type AgentLoopEventHandler = (event: AgentLoopEvent) => void;

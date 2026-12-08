@@ -5,6 +5,7 @@ import type {
   InferenceResponse,
   InferenceToolCall,
 } from "../types.js";
+import { applyStreamJson, createAccumulator, extractSsePayloads } from "./streaming.js";
 
 export interface OpenAICompatibleConfig {
   readonly apiKey: string;
@@ -107,6 +108,66 @@ export function createOpenAICompatibleInference(
             asNumber(usage["completion_tokens"]),
         },
         finishReason: asString(choice["finish_reason"], "stop"),
+      };
+    },
+
+    async chatStream(
+      messages: ChatMessage[],
+      options: ChatOptions | undefined,
+      onContent: (delta: string) => void,
+    ): Promise<InferenceResponse> {
+      const { model, ...rest } = options ?? {};
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + apiKey,
+        },
+        body: JSON.stringify({
+          model: model || defaultModel,
+          messages,
+          ...rest,
+          stream: true,
+        }),
+      });
+      if (!response.ok || !response.body) {
+        throw new Error(`Inference stream failed: HTTP ${response.status}`);
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      const acc = createAccumulator();
+      let buffer = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const { payloads, rest: tail } = extractSsePayloads(buffer);
+        buffer = tail;
+        for (const payload of payloads) {
+          let json: unknown;
+          try {
+            json = JSON.parse(payload);
+          } catch {
+            continue;
+          }
+          const delta = applyStreamJson(acc, json);
+          if (delta !== "") onContent(delta);
+        }
+      }
+      const calls: InferenceToolCall[] = acc.toolCalls
+        .filter((c) => c.name !== "")
+        .map((c, i) => ({
+          id: c.id !== "" ? c.id : `stream-call-${i}`,
+          type: "function",
+          function: { name: c.name, arguments: c.args },
+        }));
+      return {
+        id: acc.id !== "" ? acc.id : "inference-" + Date.now().toString(),
+        model: acc.model !== "" ? acc.model : defaultModel,
+        message: { role: "assistant", content: acc.content },
+        toolCalls: calls.length > 0 ? calls : undefined,
+        usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+        finishReason: acc.finishReason !== "" ? acc.finishReason : "stop",
       };
     },
 

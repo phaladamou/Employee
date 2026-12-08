@@ -183,6 +183,11 @@ export interface ChatOptions {
 
 export interface InferenceClient {
   chat(messages: ChatMessage[], options?: ChatOptions): Promise<InferenceResponse>;
+  chatStream?(
+    messages: ChatMessage[],
+    options: ChatOptions | undefined,
+    onContent: (delta: string) => void,
+  ): Promise<InferenceResponse>;
   setLowComputeMode(enabled: boolean): void;
   getDefaultModel(): string;
 }

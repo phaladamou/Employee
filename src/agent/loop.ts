@@ -96,7 +96,13 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       const replySystem = buildSystemPrompt({ identity, config, state: db.getAgentState(), db, tools: [], skills, isFirstRun: false });
       const replyMessages = buildContextMessages(replySystem, [], { content: formatted + directive, source: "inbox" });
       try {
-        const replyRes = await inference.chat(replyMessages);
+        // Stream when the client supports it so UIs render tokens live.
+        const replyRes =
+          typeof inference.chatStream === "function"
+            ? await inference.chatStream(replyMessages, undefined, (delta: string) =>
+                emit?.({ type: "message-delta", delta }),
+              )
+            : await inference.chat(replyMessages);
         const replyText = (replyRes.message?.content || replyRes.content || "").trim().slice(0, 1500) || "(no reply)";
         log(config, "[REPLY] " + replyText.slice(0, 200));
         emit?.({ type: "message", text: replyText });

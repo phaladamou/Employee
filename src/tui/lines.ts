@@ -57,6 +57,9 @@ export function eventToLines(event: AgentLoopEvent): ChatLine[] {
       return [makeLine("success", "Mission completed.")];
     case "message":
       return [makeLine("agent", event.text)];
+    case "message-delta":
+      // Deltas feed the live bubble; no chat lines.
+      return [];
     case "error":
       return [makeLine("error", `Error: ${event.message}`)];
     case "state":
