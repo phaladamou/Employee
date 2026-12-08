@@ -220,7 +220,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           log(config, "[PROGRESS] Plan complete, asking for closing summary...");
           pendingInput = {
             content:
-              "All planned tasks are done. Either call another tool to keep working, or reply with your final summary (no tool call) to finish the mission." +
+              "All planned tasks are done. Either call another tool to keep working, or reply with your final summary (no tool call) to finish the mission. " +
+              "If you are blocked (missing key, credential, or backend), do NOT do unrelated work: reply now describing the blocker so the mission closes honestly." +
               feedback,
             source: "system",
           };

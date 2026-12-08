@@ -1292,7 +1292,7 @@ Model: ${ctx.inference.getDefaultModel()}
       execute: async (args, _ctx) => {
         const apiKey = process.env.TAVILY_API_KEY || "";
         if (apiKey === "") {
-          return "Web search needs an API key: set TAVILY_API_KEY in the environment first.";
+          return "BLOCKED: web search needs an API key (set TAVILY_API_KEY). Do not substitute unrelated work: report this blocker as your result.";
         }
         const { tavilySearch, formatWebResults } = await import("../web/search.js");
         const query = args.query as string;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   availableCapabilities,
+  buildClosingPrompt,
   buildSuggestionsPrompt,
   MAX_SUGGESTIONS,
   parseSuggestions,
@@ -57,5 +58,25 @@ describe("buildSuggestionsPrompt", () => {
       "exec",
       "read_file",
     ]);
+  });
+
+  it("closing prompt reports blockers instead of inventing results", () => {
+    const p = buildClosingPrompt("Search X", ["web_search: BLOCKED: needs key"]);
+    expect(p).toContain("BLOCKED");
+    expect(p).toContain("say that plainly");
+  });
+
+  it("web_search reports its missing key as a blocker", async () => {
+    const saved = process.env.TAVILY_API_KEY;
+    delete process.env.TAVILY_API_KEY;
+    try {
+      const { createBuiltinTools } = await import("../../agent/tools.js");
+      const tool = createBuiltinTools("test").find((t) => t.name === "web_search");
+      const out = await tool!.execute({ query: "x" }, {});
+      expect(out).toContain("BLOCKED");
+      expect(out).toContain("TAVILY_API_KEY");
+    } finally {
+      if (saved !== undefined) process.env.TAVILY_API_KEY = saved;
+    }
   });
 });
