@@ -1273,6 +1273,38 @@ Model: ${ctx.inference.getDefaultModel()}
       },
     },
 
+    // ── Web Tools ──
+    {
+      name: "web_search",
+      description:
+        "Search the web for current information, documentation, or facts. Returns titles, URLs, and snippets.",
+      category: "web",
+      riskLevel: "safe",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Search query" },
+          max_results: { type: "number", description: "Max results, 1-10 (default: 5)" },
+          advanced: { type: "boolean", description: "Deeper search (slower, default: false)" },
+        },
+        required: ["query"],
+      },
+      execute: async (args, _ctx) => {
+        const apiKey = process.env.TAVILY_API_KEY || "";
+        if (apiKey === "") {
+          return "Web search needs an API key: set TAVILY_API_KEY in the environment first.";
+        }
+        const { tavilySearch, formatWebResults } = await import("../web/search.js");
+        const query = args.query as string;
+        const res = await tavilySearch(apiKey, query, {
+          maxResults: args.max_results as number | undefined,
+          advanced: args.advanced as boolean | undefined,
+        });
+        if (res.results.length === 0) return `No web results for "${query}".`;
+        return formatWebResults(query, res);
+      },
+    },
+
     // ── Registry Tools ──
     {
       name: "register_erc8004",
