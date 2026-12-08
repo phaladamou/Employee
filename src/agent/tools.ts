@@ -183,7 +183,11 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
         required: ["path"],
       },
       execute: async (args, ctx) => {
-        const filePath = args.path as string;
+        const requestedPath = args.path as string;
+        // Expand ~ the same way write_file does so reads can reach writes.
+        const filePath = requestedPath.startsWith("~")
+          ? nodePath.join(SANDBOX_HOME, requestedPath.slice(1))
+          : requestedPath;
         // Block reads of sensitive files (wallet, env, config secrets)
         const basename = filePath.split("/").pop() || "";
         const sensitiveFiles = ["wallet.json", ".env", "Employee.json"];
@@ -1422,7 +1426,7 @@ Model: ${ctx.inference.getDefaultModel()}
           ctx.db,
           ctx.config.rpcUrl,
         );
-        return `Feedback submitted. TX: ${hash}`;
+        return `Feedback recorded. Receipt: ${hash}`;
       },
     },
     {

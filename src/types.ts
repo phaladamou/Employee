@@ -657,6 +657,32 @@ export interface EmployeeDatabase {
   raw: import("better-sqlite3").Database;
 }
 
+export interface SandboxInfo {
+  id: string;
+  name: string;
+  status: string;
+}
+
+export interface DomainSearchResult {
+  domain: string;
+  available: boolean;
+  registrationPrice?: number;
+}
+
+export interface DnsRecord {
+  id: string;
+  type: string;
+  host: string;
+  value: string;
+}
+
+export interface DomainRegistration {
+  domain: string;
+  status: string;
+  expiresAt?: string;
+  transactionId?: string;
+}
+
 export interface localClient {
   exec(command: string, timeout?: number): Promise<ExecResult>;
   writeFile(path: string, content: string): Promise<void>;
@@ -664,6 +690,24 @@ export interface localClient {
   exposePort(port: number): Promise<PortInfo>;
   removePort(port: number): Promise<void>;
   listModels(): Promise<ModelInfo[]>;
+  createSandbox(opts: {
+    name: string;
+    vcpu?: number;
+    memoryMb?: number;
+    diskGb?: number;
+  }): Promise<SandboxInfo>;
+  listSandboxes(): Promise<SandboxInfo[]>;
+  searchDomains(query: string, tlds?: string): Promise<DomainSearchResult[]>;
+  registerDomain(domain: string, years?: number): Promise<DomainRegistration>;
+  listDnsRecords(domain: string): Promise<DnsRecord[]>;
+  addDnsRecord(
+    domain: string,
+    type: string,
+    host: string,
+    value: string,
+    ttl?: number,
+  ): Promise<DnsRecord>;
+  deleteDnsRecord(domain: string, recordId: string): Promise<void>;
 }
 
 export interface ExecResult {

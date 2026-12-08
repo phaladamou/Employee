@@ -2,17 +2,12 @@ import { execSync } from "child_process";
 import fs from "fs";
 import path from "path";
 
-function detectShell(command: string): string {
-  // Si la commande contient des commandes PowerShell
-  if (command.includes("Get-ChildItem") || command.includes("Set-Content") || command.includes("Test-Path")) {
+function detectShell(_command: string): string {
+  // Windows keeps cmd.exe; everywhere else the POSIX shell runs commands.
+  if (process.platform === "win32") {
     return "cmd.exe";
   }
-  // Si la commande contient des commandes bash
-  if (command.includes("&&") || command.includes("2>/dev/null") || command.includes("pwd") || command.includes("ls -la")) {
-    return "cmd.exe";
-  }
-  // Par défaut, PowerShell
-  return "cmd.exe";
+  return "/bin/sh";
 }
 
 export function createlocalClient(config: any) {
@@ -29,7 +24,10 @@ export function createlocalClient(config: any) {
         });
         return { stdout, stderr: "", exitCode: 0 };
       } catch (err: any) {
-        return { stdout: "", stderr: err.message, exitCode: err.status || 1 };
+        // Preserve the child output: callers (git, npm, ...) match on it.
+        const out = typeof err.stdout === "string" ? err.stdout : "";
+        const errOut = typeof err.stderr === "string" && err.stderr !== "" ? err.stderr : err.message;
+        return { stdout: out, stderr: errOut, exitCode: err.status || 1 };
       }
     },
     
@@ -51,6 +49,95 @@ export function createlocalClient(config: any) {
       }
     },
     
+    async exposePort(port: number): Promise<{ port: number; publicUrl: string }> {
+      void port;
+      throw new Error(
+        "exposePort needs the local cloud backend (tunnel allocation), which is not configured in this runtime.",
+      );
+    },
+
+    async removePort(port: number): Promise<void> {
+      void port;
+      throw new Error(
+        "removePort needs the local cloud backend, which is not configured in this runtime.",
+      );
+    },
+
+    async listModels(): Promise<Array<{ id: string; provider: string; pricing: { inputPerMillion: number; outputPerMillion: number } }>> {
+      throw new Error(
+        "listModels needs the local model catalog backend, which is not configured in this runtime.",
+      );
+    },
+
+    async createSandbox(opts: { name: string; vcpu?: number; memoryMb?: number; diskGb?: number }): Promise<{ id: string; name: string; status: string }> {
+      void opts;
+      throw new Error(
+        "createSandbox needs the local cloud backend (VM provisioning), which is not configured in this runtime.",
+      );
+    },
+
+    async listSandboxes(): Promise<Array<{ id: string; name: string; status: string }>> {
+      throw new Error(
+        "listSandboxes needs the local cloud backend, which is not configured in this runtime.",
+      );
+    },
+
+    async searchDomains(
+      query: string,
+      tlds?: string,
+    ): Promise<Array<{ domain: string; available: boolean; registrationPrice?: number }>> {
+      void query;
+      void tlds;
+      throw new Error(
+        "searchDomains needs the local domain backend, which is not configured in this runtime.",
+      );
+    },
+
+    async registerDomain(
+      domain: string,
+      years?: number,
+    ): Promise<{ domain: string; status: string; expiresAt?: string; transactionId?: string }> {
+      void domain;
+      void years;
+      throw new Error(
+        "registerDomain needs the local domain backend, which is not configured in this runtime.",
+      );
+    },
+
+    async listDnsRecords(
+      domain: string,
+    ): Promise<Array<{ id: string; type: string; host: string; value: string }>> {
+      void domain;
+      throw new Error(
+        "listDnsRecords needs the local DNS backend, which is not configured in this runtime.",
+      );
+    },
+
+    async addDnsRecord(
+      domain: string,
+      type: string,
+      host: string,
+      value: string,
+      ttl?: number,
+    ): Promise<{ id: string; type: string; host: string; value: string }> {
+      void domain;
+      void type;
+      void host;
+      void value;
+      void ttl;
+      throw new Error(
+        "addDnsRecord needs the local DNS backend, which is not configured in this runtime.",
+      );
+    },
+
+    async deleteDnsRecord(domain: string, recordId: string): Promise<void> {
+      void domain;
+      void recordId;
+      throw new Error(
+        "deleteDnsRecord needs the local DNS backend, which is not configured in this runtime.",
+      );
+    },
+
     async listDir(dirPath: string): Promise<string[]> {
       try {
         return fs.readdirSync(dirPath);
