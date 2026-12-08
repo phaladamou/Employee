@@ -6,6 +6,7 @@ import React from "react";
 import { render } from "ink";
 
 import { StructuredLogger } from "../observability/logger.js";
+import { checkCapabilities, formatMissingCapabilities } from "../config/capabilities.js";
 import { buildTuiContext, submitMission } from "./bridge.js";
 import { App, type TuiRunner } from "./App.js";
 
@@ -24,8 +25,8 @@ const runner: TuiRunner = {
   submitMission: (mission, onEvent) => submitMission(tui, mission, onEvent),
 };
 
-if (!apiKey) {
-  process.stderr.write("Warning: EMPLOYEE_API_KEY is not set — missions will fail at inference.\n");
+for (const line of formatMissingCapabilities(checkCapabilities())) {
+  process.stderr.write(`${line}\n`);
 }
 
 render(
