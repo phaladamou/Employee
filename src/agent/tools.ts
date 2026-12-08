@@ -1089,13 +1089,13 @@ Model: ${ctx.inference.getDefaultModel()}
         properties: {
           path: {
             type: "string",
-            description: "Repository path (default: ~/.Employee)",
+            description: "Repository path (default: current directory)",
           },
         },
       },
       execute: async (args, ctx) => {
         const { gitStatus } = await import("../git/tools.js");
-        const repoPath = (args.path as string) || "~/.Employee";
+        const repoPath = (args.path as string) || process.cwd();
         const status = await gitStatus(ctx.local, repoPath);
         return `Branch: ${status.branch}\nStaged: ${status.staged.length}\nModified: ${status.modified.length}\nUntracked: ${status.untracked.length}\nClean: ${status.clean}`;
       },
@@ -1110,14 +1110,14 @@ Model: ${ctx.inference.getDefaultModel()}
         properties: {
           path: {
             type: "string",
-            description: "Repository path (default: ~/.Employee)",
+            description: "Repository path (default: current directory)",
           },
           staged: { type: "boolean", description: "Show staged changes only" },
         },
       },
       execute: async (args, ctx) => {
         const { gitDiff } = await import("../git/tools.js");
-        const repoPath = (args.path as string) || "~/.Employee";
+        const repoPath = (args.path as string) || process.cwd();
         return await gitDiff(
           ctx.local,
           repoPath,
@@ -1135,7 +1135,7 @@ Model: ${ctx.inference.getDefaultModel()}
         properties: {
           path: {
             type: "string",
-            description: "Repository path (default: ~/.Employee)",
+            description: "Repository path (default: current directory)",
           },
           message: { type: "string", description: "Commit message" },
           add_all: {
@@ -1147,7 +1147,7 @@ Model: ${ctx.inference.getDefaultModel()}
       },
       execute: async (args, ctx) => {
         const { gitCommit } = await import("../git/tools.js");
-        const repoPath = (args.path as string) || "~/.Employee";
+        const repoPath = (args.path as string) || process.cwd();
         return await gitCommit(
           ctx.local,
           repoPath,
@@ -1166,7 +1166,7 @@ Model: ${ctx.inference.getDefaultModel()}
         properties: {
           path: {
             type: "string",
-            description: "Repository path (default: ~/.Employee)",
+            description: "Repository path (default: current directory)",
           },
           limit: {
             type: "number",
@@ -1176,7 +1176,7 @@ Model: ${ctx.inference.getDefaultModel()}
       },
       execute: async (args, ctx) => {
         const { gitLog } = await import("../git/tools.js");
-        const repoPath = (args.path as string) || "~/.Employee";
+        const repoPath = (args.path as string) || process.cwd();
         const entries = await gitLog(
           ctx.local,
           repoPath,

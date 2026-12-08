@@ -1,3 +1,6 @@
+import os from "node:os";
+import path from "node:path";
+
 import type { localClient } from "../types.js";
 
 export interface GitStatus {
@@ -31,9 +34,16 @@ function shellEscape(arg: string): string {
   return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
+function expandHome(p: string): string {
+  // Quoted paths never expand ~ in the shell, so do it here.
+  if (p === "~") return os.homedir();
+  if (p.startsWith("~/")) return path.join(os.homedir(), p.slice(2));
+  return p;
+}
+
 async function runGit(local: localClient, repoPath: string, args: string[]): Promise<string> {
   const result = await local.exec(
-    `git -C ${shellEscape(repoPath)} ${args.map(shellEscape).join(" ")}`,
+    `git -C ${shellEscape(expandHome(repoPath))} ${args.map(shellEscape).join(" ")}`,
   );
   return assertOk(args[0] ?? "?", result);
 }
@@ -163,7 +173,7 @@ export async function gitClone(
   }
   // clone has no repo yet, so call exec directly (no -C prefix).
   const result = await local.exec(
-    `git clone${depth !== undefined && Number.isFinite(depth) && depth > 0 ? ` --depth ${Math.floor(depth)}` : ""} ${shellEscape(url)} ${shellEscape(destPath)}`,
+    `git clone${depth !== undefined && Number.isFinite(depth) && depth > 0 ? ` --depth ${Math.floor(depth)}` : ""} ${shellEscape(url)} ${shellEscape(expandHome(destPath))}`,
   );
   if (result.exitCode !== 0) {
     const detail = result.stderr.trim() || `exit ${result.exitCode}`;
