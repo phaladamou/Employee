@@ -510,10 +510,20 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
       execute: async (_args, _ctx) => {
         const { getUpstreamDiffs, checkUpstream } =
           await import("../self-mod/upstream.js");
-        const status = checkUpstream();
+        let status: { behind: number };
+        try {
+          status = await checkUpstream();
+        } catch (err) {
+          return `Failed to check upstream: ${(err as Error).message}`;
+        }
         if (status.behind === 0) return "Already up to date with origin/main.";
 
-        const diffs = getUpstreamDiffs();
+        let diffs: Array<{ hash: string; author: string; message: string; diff: string }>;
+        try {
+          diffs = await getUpstreamDiffs();
+        } catch (err) {
+          return `Failed to read upstream diffs: ${(err as Error).message}`;
+        }
         if (diffs.length === 0) return "No upstream diffs found.";
 
         const output = diffs
