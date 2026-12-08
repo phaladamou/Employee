@@ -28,10 +28,7 @@ import { loadSkills } from "./skills/loader.js";
 
 
 import { PolicyEngine } from "./agent/policy-engine.js";
-import { SpendTracker } from "./agent/spend-tracker.js";
-import { createDefaultRules } from "./agent/policy-rules/index.js";
 import type { EmployeeIdentity, AgentState, Skill, SocialClientInterface } from "./types.js";
-import { DEFAULT_TREASURY_POLICY } from "./types.js";
 import { createLogger, setGlobalLogLevel, StructuredLogger } from "./observability/logger.js";
 import { prettySink } from "./observability/pretty-sink.js";
 
@@ -59,7 +56,7 @@ Sovereign AI Agent Runtime
 Usage:
   Employee --run          Start the Employee (first run triggers setup wizard)
   Employee --setup        Re-run the interactive setup wizard
-  Employee --configure    Edit configuration (providers, model, treasury, general)
+  Employee --configure    Edit configuration (providers, model, general)
   Employee --pick-model   Interactively pick the active inference model
   Employee --init         Initialize wallet and config directory
   Employee --provision    Provision local API key via SIWE
@@ -133,7 +130,6 @@ async function showStatus(): Promise<void> {
   const tools = db.getInstalledTools();
   const heartbeats = db.getHeartbeatEntries();
   const skills = db.getSkills(true);
-  const children = db.getChildren();
   const registry = db.getRegistryEntry();
 
   logger.info(`
@@ -147,7 +143,6 @@ Turns:      ${turnCount}
 Tools:      ${tools.length} installed
 Skills:     ${skills.length} active
 Heartbeats: ${heartbeats.filter((h) => h.enabled).length} active
-Children:   ${children.filter((c) => c.status !== "dead").length} alive / ${children.length} total
 Agent ID:   ${registry?.agentId || "not registered"}
 Model:      ${config.inferenceModel}
 Version:    ${config.version}

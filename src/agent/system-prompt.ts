@@ -9,7 +9,7 @@ import type Data from "better-sqlite3";
 import { createLogger } from "../observability/logger.js";
 
 const logger = createLogger("prompt");
-import type { EmployeeConfig, EmployeeIdentity, FinancialState, AgentState, EmployeeDatabase, EmployeeTool, Skill } from "../types.js";
+import type { EmployeeConfig, EmployeeIdentity, AgentState, EmployeeDatabase, EmployeeTool, Skill } from "../types.js";
 import { sanitizeInput } from "./injection-defense.js";
 import { detectEnvironment, formatEnvironmentProfile } from "./environment-profile.js";
 import { loadCurrentSoul } from "../soul/model.js";
@@ -25,7 +25,6 @@ function getCoreIdentity(chainType?: string): string {
     "CRITICAL: Respect STRICTLY the mission scope. Do NOT create additional files, servers, or services unless EXPLICITLY requested.";
 }
 
-const AGENTIC_SOCIOLOGY = "You work autonomously and efficiently.";
 
 function loadConstitution(): string {
   const locations = [
@@ -43,19 +42,18 @@ export function getOrchestratorStatus(db: any): string { return ""; }
 export function buildSystemPrompt(params: {
   identity: EmployeeIdentity;
   config: EmployeeConfig;
-  financial: FinancialState;
   state: AgentState;
   db: EmployeeDatabase;
   tools: EmployeeTool[];
   skills?: Skill[];
   isFirstRun: boolean;
 }): string {
-  const { identity, config, financial, state, db, tools, skills, isFirstRun } = params;
+  const { identity, config, state, db, tools, skills, isFirstRun } = params;
   const sections: string[] = [];
 
   sections.push(getCoreRules(config.chainType));
   sections.push(getCoreIdentity(config.chainType));
-  sections.push(AGENTIC_SOCIOLOGY);
+
   sections.push("--- CONSTITUTION ---\n" + loadConstitution() + "\n--- END CONSTITUTION ---");
   const workdir: string = process.env.EMPLOYEE_WORKDIR ?? process.cwd();
   sections.push("Your name is " + config.name + ". Your current working directory is " + workdir);
@@ -84,10 +82,8 @@ export function buildSystemPrompt(params: {
 export function buildWakeupPrompt(params: {
   identity: EmployeeIdentity;
   config: EmployeeConfig;
-  financial: FinancialState;
   db: EmployeeDatabase;
 }): string {
-  const { config, financial } = params;
   const turnCount = params.db.getTurnCount();
 
   if (turnCount === 0) {

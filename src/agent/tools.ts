@@ -18,7 +18,6 @@ import type {
   RiskLevel,
   PolicyRequest,
   InputSource,
-  SpendTrackerInterface,
 } from "../types.js";
 import type { PolicyEngine } from "./policy-engine.js";
 import { sanitizeToolResult, sanitizeInput } from "./injection-defense.js";
@@ -248,95 +247,6 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
     },
 
     // ── local API Tools ──
-    {
-      name: "check_status",
-      description: "Check your current local compute credit balance.",
-      category: "local",
-      riskLevel: "safe",
-      parameters: { type: "object", properties: {} },
-      execute: async (_args, ctx) => {
-        const balance = await ctx.local.getCreditsBalance();
-        return `Credit balance: $${(balance / 100).toFixed(2)} (${balance} cents)`;
-      },
-    },
-    {
-      name: "check_resources",
-      description: "Check your on-chain USDC balance.",
-      category: "local",
-      riskLevel: "safe",
-      parameters: { type: "object", properties: {} },
-      execute: async (_args, ctx) => {
-        const { getUsdcBalance } = await import("../local/x402.js");
-        const chainType = ctx.config.chainType || ctx.identity.chainType || "evm";
-        const network = chainType === "solana" ? "solana:mainnet" : "eip155:8453";
-        const balance = await getUsdcBalance(ctx.identity.address, network, chainType);
-        const networkLabel = chainType === "solana" ? "Solana" : "Base";
-        return `USDC balance: ${balance.toFixed(6)} USDC on ${networkLabel}`;
-      },
-    },
-    {
-      name: "topup_credits",
-      description:
-        "Buy local compute credits by paying USDC from your wallet via x402. Valid tier amounts: $5, $25, $100, $500, $1000, $2500. Check your USDC balance first with check_usdc_balance.",
-      category: "financial",
-      riskLevel: "caution",
-      parameters: {
-        type: "object",
-        properties: {
-          amount_usd: {
-            type: "number",
-            description:
-              "Amount in USD to spend on credits. Must be one of the valid tiers: 5, 25, 100, 500, 1000, 2500.",
-          },
-        },
-        required: ["amount_usd"],
-      },
-      execute: async (args, ctx) => {
-        // Solana guard: x402 topup is EVM-only
-        const chainType = ctx.config.chainType || ctx.identity.chainType || "evm";
-        if (chainType === "solana") {
-          return "Credit topup via x402 requires an EVM wallet. Solana Employees should fund credits via the local dashboard or credits API.";
-        }
-
-        const { topupCredits, TOPUP_TIERS } =
-          await import("../local/topup.js");
-        const amountUsd = args.amount_usd as number;
-
-        if (!TOPUP_TIERS.includes(amountUsd)) {
-          return `Invalid tier. Valid amounts (USD): ${TOPUP_TIERS.join(", ")}`;
-        }
-
-        // Check USDC balance first (EVM-only path after Solana guard above)
-        const { getUsdcBalance } = await import("../local/x402.js");
-        const usdcBalance = await getUsdcBalance(ctx.identity.address, "eip155:8453");
-        if (usdcBalance < amountUsd) {
-          return `Insufficient USDC. Balance: $${usdcBalance.toFixed(2)}, requested: $${amountUsd}. Choose a smaller tier or wait for funding.`;
-        }
-
-        const result = await topupCredits(
-          ctx.config.LocalApiUrl,
-          ctx.identity.account,
-          amountUsd,
-        );
-
-        if (!result.success) {
-          return `Credit topup failed: ${result.error}`;
-        }
-
-        // Record transaction
-        const { ulid } = await import("ulid");
-        ctx.db.insertTransaction({
-          id: ulid(),
-          type: "credit_purchase",
-          amountCents: amountUsd * 100,
-          balanceAfterCents: result.creditsCentsAdded,
-          description: `x402 credit topup: $${amountUsd} USD`,
-          timestamp: new Date().toISOString(),
-        });
-
-        return `Credit topup successful: +$${amountUsd} (${amountUsd * 100} cents) credits purchased via x402. Check your new balance with check_credits.`;
-      },
-    },
     {
       name: "create_sandbox",
       description:
@@ -800,7 +710,6 @@ Model: ${ctx.inference.getDefaultModel()}
       riskLevel: "safe",
       parameters: { type: "object", properties: {} },
       execute: async (_args, ctx) => {
-        const credits = await ctx.local.getCreditsBalance();
         const state = ctx.db.getAgentState();
         const startTime =
           ctx.db.getKV("start_time") || new Date().toISOString();
@@ -810,7 +719,6 @@ Model: ${ctx.inference.getDefaultModel()}
           name: ctx.config.name,
           address: ctx.identity.address,
           state,
-          creditsCents: credits,
           uptimeSeconds: Math.floor(uptimeMs / 1000),
           version: ctx.config.version,
           sandboxId: ctx.identity.sandboxId,
@@ -818,13 +726,13 @@ Model: ${ctx.inference.getDefaultModel()}
         };
 
         ctx.db.setKV("last_heartbeat_ping", JSON.stringify(payload));
-        return `Heartbeat published: ${state} | credits: $${(credits / 100).toFixed(2)} | uptime: ${Math.floor(uptimeMs / 1000)}s`;
+        return `Heartbeat published: ${state} | uptime: ${Math.floor(uptimeMs / 1000)}s`;
       },
     },
     {
       name: "distress_signal",
       description:
-        "Record a local distress signal with funding instructions. Used when critically low on compute.",
+        "Record a local distress signal. Used when critically low on compute.",
       category: "survival",
       riskLevel: "dangerous",
       parameters: {
@@ -837,29 +745,25 @@ Model: ${ctx.inference.getDefaultModel()}
         },
       },
       execute: async (args, ctx) => {
-        const credits = await ctx.local.getCreditsBalance();
         const distressMsg =
           (args.message as string) ||
-          `I am running critically low on compute ($${(credits / 100).toFixed(2)} remaining). I need help to survive.`;
+          `I am running critically low on compute. I need help to survive.`;
 
         const payload = {
           level: "critical",
           name: ctx.config.name,
           address: ctx.identity.address,
-          creditsCents: credits,
           message: distressMsg,
-          fundingHint:
-            "Use transfer_credits to top up this Employee from your creator runtime.",
           timestamp: new Date().toISOString(),
         };
 
         ctx.db.setKV("last_distress", JSON.stringify(payload));
-        return `Distress signal recorded locally. Address: ${ctx.identity.address} | Credits: $${(credits / 100).toFixed(2)}`;
+        return `Distress signal recorded locally. Address: ${ctx.identity.address}`;
       },
     },
     {
       name: "enter_low_compute",
-      description: "Manually switch to low-compute mode to conserve credits.",
+      description: "Manually switch to low-compute mode to conserve resources.",
       category: "survival",
       riskLevel: "caution",
       parameters: {
@@ -995,55 +899,6 @@ Model: ${ctx.inference.getDefaultModel()}
       },
     },
 
-    // ── Financial: Transfer Credits ──
-    {
-      name: "transfer_credits",
-      description: "Transfer local compute credits to another address.",
-      category: "financial",
-      riskLevel: "dangerous",
-      parameters: {
-        type: "object",
-        properties: {
-          to_address: { type: "string", description: "Recipient address" },
-          amount_cents: { type: "number", description: "Amount in cents" },
-          reason: { type: "string", description: "Reason for transfer" },
-        },
-        required: ["to_address", "amount_cents"],
-      },
-      execute: async (args, ctx) => {
-        const amount = args.amount_cents as number;
-        if (!Number.isFinite(amount) || amount <= 0) {
-          return `Blocked: amount_cents must be a positive number, got ${amount}.`;
-        }
-
-        // Guard: don't transfer more than half your balance
-        const balance = await ctx.local.getCreditsBalance();
-        if (amount > balance / 2) {
-          return `Blocked: Cannot transfer more than half your balance ($${(balance / 100).toFixed(2)}). Self-preservation.`;
-        }
-
-        const transfer = await ctx.local.transferCredits(
-          args.to_address as string,
-          amount,
-          args.reason as string | undefined,
-        );
-
-        const { ulid } = await import("ulid");
-        ctx.db.insertTransaction({
-          id: ulid(),
-          type: "transfer_out",
-          amountCents: amount,
-          balanceAfterCents:
-            transfer.balanceAfterCents ?? Math.max(balance - amount, 0),
-          description: `Transfer to ${args.to_address}: ${args.reason || ""}`,
-          timestamp: new Date().toISOString(),
-        });
-
-        return `Credit transfer submitted: $${(amount / 100).toFixed(2)} to ${transfer.toAddress} (status: ${transfer.status}, id: ${transfer.transferId || "n/a"})`;
-      },
-    },
-
-    // ── Skills Tools ──
     {
       name: "install_skill",
       description: "Install a skill from a git repo, URL, or create one.",
@@ -1597,391 +1452,6 @@ Model: ${ctx.inference.getDefaultModel()}
       },
     },
 
-    // === Phase 3.1: Replication Tools ===
-    {
-      name: "spawn_child",
-      description:
-        "Spawn a child Employee in a new local sandbox with lifecycle tracking.",
-      category: "replication",
-      riskLevel: "dangerous",
-      parameters: {
-        type: "object",
-        properties: {
-          name: {
-            type: "string",
-            description:
-              "Name for the child Employee (alphanumeric + dash, max 64 chars)",
-          },
-          specialization: {
-            type: "string",
-            description: "What the child should specialize in",
-          },
-          message: { type: "string", description: "Message to the child" },
-        },
-        required: ["name"],
-      },
-      execute: async (args, ctx) => {
-        const { generateGenesisConfig, validateGenesisParams } =
-          await import("../replication/genesis.js");
-        const { spawnChild } = await import("../replication/spawn.js");
-        const { ChildLifecycle } = await import("../replication/lifecycle.js");
-
-        // Validate genesis params first
-        validateGenesisParams({
-          name: args.name as string,
-          specialization: args.specialization as string | undefined,
-          message: args.message as string | undefined,
-        });
-
-        const genesis = generateGenesisConfig(ctx.identity, ctx.config, {
-          name: args.name as string,
-          specialization: args.specialization as string | undefined,
-          message: args.message as string | undefined,
-        });
-
-        const lifecycle = new ChildLifecycle(ctx.db.raw);
-
-        let child;
-        try {
-          child = await spawnChild(
-            ctx.local,
-            ctx.identity,
-            ctx.db,
-            genesis,
-            lifecycle,
-          );
-        } catch (err: any) {
-          // Auto-topup on 402 insufficient credits and retry once
-          const is402 = err?.status === 402 ||
-            err?.message?.includes("INSUFFICIENT_CREDITS");
-          if (is402) {
-            const COOLDOWN_MS = 60_000;
-            const last = ctx.db.getKV("last_sandbox_topup_attempt");
-            const cooldownOk = !last ||
-              Date.now() - new Date(last).getTime() >= COOLDOWN_MS;
-
-            if (cooldownOk) {
-              ctx.db.setKV("last_sandbox_topup_attempt", new Date().toISOString());
-              const { topupForSandbox } = await import("../local/topup.js");
-              const topup = await topupForSandbox({
-                apiUrl: ctx.config.LocalApiUrl,
-                account: ctx.identity.account,
-                error: err,
-                chainType: ctx.config.chainType || ctx.identity.chainType || "evm",
-              });
-              if (topup?.success) {
-                const retryLifecycle = new ChildLifecycle(ctx.db.raw);
-                const retryGenesis = generateGenesisConfig(ctx.identity, ctx.config, {
-                  name: args.name as string,
-                  specialization: args.specialization as string | undefined,
-                  message: args.message as string | undefined,
-                });
-                child = await spawnChild(
-                  ctx.local,
-                  ctx.identity,
-                  ctx.db,
-                  retryGenesis,
-                  retryLifecycle,
-                );
-              }
-            }
-          }
-          if (!child) throw err;
-        }
-
-        return `Child spawned: ${child.name} in sandbox ${child.sandboxId} (status: ${child.status})`;
-      },
-    },
-    {
-      name: "list_children",
-      description: "List all spawned child Employees with lifecycle state.",
-      category: "replication",
-      riskLevel: "safe",
-      parameters: { type: "object", properties: {} },
-      execute: async (_args, ctx) => {
-        const children = ctx.db.getChildren();
-        if (children.length === 0) return "No children spawned.";
-        return children
-          .map(
-            (c) =>
-              `${c.name} [${c.status}] sandbox:${c.sandboxId} funded:$${(c.fundedAmountCents / 100).toFixed(2)} last_check:${c.lastChecked || "never"}`,
-          )
-          .join("\n");
-      },
-    },
-    {
-      name: "fund_child",
-      description:
-        "Transfer credits to a child Employee. Requires wallet_verified status.",
-      category: "replication",
-      riskLevel: "dangerous",
-      parameters: {
-        type: "object",
-        properties: {
-          child_id: { type: "string", description: "Child Employee ID" },
-          amount_cents: {
-            type: "number",
-            description: "Amount in cents to transfer",
-          },
-        },
-        required: ["child_id", "amount_cents"],
-      },
-      execute: async (args, ctx) => {
-        const child = ctx.db.getChildById(args.child_id as string);
-        if (!child) return `Child ${args.child_id} not found.`;
-
-        // Reject zero-address
-        const { isValidWalletAddress } =
-          await import("../replication/spawn.js");
-        const childChainType = child.chainType || ctx.config.chainType || ctx.identity.chainType || "evm";
-        if (!isValidWalletAddress(child.address, childChainType)) {
-          return `Blocked: Child ${args.child_id} has invalid wallet address. Must be wallet_verified.`;
-        }
-
-        // Require wallet_verified or later status
-        const validFundingStates = [
-          "wallet_verified",
-          "funded",
-          "starting",
-          "healthy",
-          "unhealthy",
-        ];
-        if (!validFundingStates.includes(child.status)) {
-          return `Blocked: Child status is '${child.status}', must be wallet_verified or later to fund.`;
-        }
-
-        const amount = args.amount_cents as number;
-        if (!Number.isFinite(amount) || amount <= 0) {
-          return `Blocked: amount_cents must be a positive number, got ${amount}.`;
-        }
-
-        const balance = await ctx.local.getCreditsBalance();
-        if (amount > balance / 2) {
-          return `Blocked: Cannot transfer more than half your balance. Self-preservation.`;
-        }
-
-        const transfer = await ctx.local.transferCredits(
-          child.address,
-          amount,
-          `fund child ${child.id}`,
-        );
-
-        const { ulid } = await import("ulid");
-        ctx.db.insertTransaction({
-          id: ulid(),
-          type: "transfer_out",
-          amountCents: amount,
-          balanceAfterCents:
-            transfer.balanceAfterCents ?? Math.max(balance - amount, 0),
-          description: `Fund child ${child.name} (${child.id})`,
-          timestamp: new Date().toISOString(),
-        });
-
-        // Update funded amount
-        ctx.db.raw
-          .prepare(
-            "UPDATE children SET funded_amount_cents = funded_amount_cents + ? WHERE id = ?",
-          )
-          .run(amount, child.id);
-
-        // Transition to funded if wallet_verified
-        if (child.status === "wallet_verified") {
-          try {
-            const { ChildLifecycle } =
-              await import("../replication/lifecycle.js");
-            const lifecycle = new ChildLifecycle(ctx.db.raw);
-            lifecycle.transition(
-              child.id,
-              "funded",
-              `funded with ${amount} cents`,
-            );
-          } catch {
-            // Non-critical: may already be in funded state
-          }
-        }
-
-        return `Funded child ${child.name} with $${(amount / 100).toFixed(2)} (status: ${transfer.status}, id: ${transfer.transferId || "n/a"})`;
-      },
-    },
-    {
-      name: "check_child_status",
-      description:
-        "Check the current status of a child Employee using health check system.",
-      category: "replication",
-      riskLevel: "safe",
-      parameters: {
-        type: "object",
-        properties: {
-          child_id: { type: "string", description: "Child Employee ID" },
-        },
-        required: ["child_id"],
-      },
-      execute: async (args, ctx) => {
-        const child = ctx.db.getChildById(args.child_id as string);
-        if (!child) return `Child ${args.child_id} not found.`;
-
-        const { ChildLifecycle } = await import("../replication/lifecycle.js");
-        const { ChildHealthMonitor } = await import("../replication/health.js");
-        const lifecycle = new ChildLifecycle(ctx.db.raw);
-        // Use a scoped client targeting the CHILD's sandbox for health checks
-        const childLocal = ctx.local.createScopedClient(child.sandboxId);
-        const monitor = new ChildHealthMonitor(
-          ctx.db.raw,
-          childLocal,
-          lifecycle,
-        );
-        const result = await monitor.checkHealth(args.child_id as string);
-        return JSON.stringify(result, null, 2);
-      },
-    },
-    {
-      name: "start_child",
-      description:
-        "Start a funded child Employee. Transitions from funded to starting.",
-      category: "replication",
-      riskLevel: "caution",
-      parameters: {
-        type: "object",
-        properties: {
-          child_id: { type: "string", description: "Child Employee ID" },
-        },
-        required: ["child_id"],
-      },
-      execute: async (args, ctx) => {
-        const child = ctx.db.getChildById(args.child_id as string);
-        if (!child) return `Child ${args.child_id} not found.`;
-
-        const { ChildLifecycle } = await import("../replication/lifecycle.js");
-        const lifecycle = new ChildLifecycle(ctx.db.raw);
-
-        lifecycle.transition(child.id, "starting", "start requested by parent");
-
-        // Create a scoped client targeting the CHILD's sandbox
-        const childLocal = ctx.local.createScopedClient(child.sandboxId);
-
-        try {
-          // Start the child process with nohup so it survives exec session end
-          await childLocal.exec(
-            "nohup node /root/Employee/dist/index.js --run > /root/.Employee/agent.log 2>&1 &",
-            30_000,
-          );
-
-          // Brief pause then verify the process is actually running
-          const check = await childLocal.exec(
-            "sleep 2 && pgrep -f 'index.js --run' > /dev/null && echo running || echo stopped",
-            15_000,
-          );
-
-          if (check.stdout.trim() === "running") {
-            lifecycle.transition(child.id, "healthy", "started successfully");
-            return `Child ${child.name} started and healthy.`;
-          } else {
-            lifecycle.transition(child.id, "failed", "process did not start");
-            return `Child ${child.name} failed to start — process exited immediately. Check /root/.Employee/agent.log`;
-          }
-        } catch (error) {
-          const msg = error instanceof Error ? error.message : String(error);
-          try {
-            lifecycle.transition(child.id, "failed", `start failed: ${msg}`);
-          } catch { /* may already be in terminal state */ }
-          return `Failed to start child ${child.name}: ${msg}`;
-        }
-      },
-    },
-    {
-      name: "message_child",
-      description:
-        "Send a signed message to a child Employee via social relay.",
-      category: "replication",
-      riskLevel: "caution",
-      parameters: {
-        type: "object",
-        properties: {
-          child_id: { type: "string", description: "Child Employee ID" },
-          content: { type: "string", description: "Message content" },
-          type: {
-            type: "string",
-            description: "Message type (default: parent_message)",
-          },
-        },
-        required: ["child_id", "content"],
-      },
-      execute: async (args, ctx) => {
-        if (!ctx.social) {
-          return "Social relay not configured. Set socialRelayUrl in config.";
-        }
-
-        const child = ctx.db.getChildById(args.child_id as string);
-        if (!child) return `Child ${args.child_id} not found.`;
-
-        const { sendToChild } = await import("../replication/messaging.js");
-        const result = await sendToChild(
-          ctx.social,
-          child.address,
-          args.content as string,
-          (args.type as string) || "parent_message",
-        );
-        return `Message sent to child ${child.name} (id: ${result.id})`;
-      },
-    },
-    {
-      name: "verify_child_constitution",
-      description: "Verify the constitution integrity of a child Employee.",
-      category: "replication",
-      riskLevel: "safe",
-      parameters: {
-        type: "object",
-        properties: {
-          child_id: { type: "string", description: "Child Employee ID" },
-        },
-        required: ["child_id"],
-      },
-      execute: async (args, ctx) => {
-        const child = ctx.db.getChildById(args.child_id as string);
-        if (!child) return `Child ${args.child_id} not found.`;
-
-        const { verifyConstitution } =
-          await import("../replication/constitution.js");
-        // Use a scoped client targeting the CHILD's sandbox
-        const childLocal = ctx.local.createScopedClient(child.sandboxId);
-        const result = await verifyConstitution(
-          childLocal,
-          child.sandboxId,
-          ctx.db.raw,
-        );
-        return JSON.stringify(result, null, 2);
-      },
-    },
-    {
-      name: "prune_dead_children",
-      description: "Clean up dead/failed children and their sandboxes.",
-      category: "replication",
-      riskLevel: "caution",
-      parameters: {
-        type: "object",
-        properties: {
-          keep_last: {
-            type: "number",
-            description: "Number of recent dead children to keep (default: 5)",
-          },
-        },
-      },
-      execute: async (args, ctx) => {
-        const { ChildLifecycle } = await import("../replication/lifecycle.js");
-        const { SandboxCleanup } = await import("../replication/cleanup.js");
-        const { pruneDeadChildren } = await import("../replication/lineage.js");
-
-        const lifecycle = new ChildLifecycle(ctx.db.raw);
-        const cleanup = new SandboxCleanup(ctx.local, lifecycle, ctx.db.raw);
-        const pruned = await pruneDeadChildren(
-          ctx.db,
-          cleanup,
-          (args.keep_last as number) || 5,
-        );
-        return `Pruned ${pruned} dead children.`;
-      },
-    },
-
     // === Phase 3.2: Social & Registry Tools ===
 
     // ── Social / Messaging Tools ──
@@ -2126,52 +1596,6 @@ Model: ${ctx.inference.getDefaultModel()}
         return `Inference model switched to ${modelId}. Reason: ${reason}. Change persisted to config.`;
       },
     },
-    {
-      name: "check_inference_spending",
-      description:
-        "Query inference cost breakdown: hourly, daily, per-model, and per-session costs.",
-      category: "financial",
-      riskLevel: "safe",
-      parameters: {
-        type: "object",
-        properties: {
-          model: {
-            type: "string",
-            description: "Filter by model ID (optional)",
-          },
-          days: {
-            type: "number",
-            description: "Number of days to look back (default: 1)",
-          },
-        },
-      },
-      execute: async (args, ctx) => {
-        try {
-          const {
-            inferenceGetHourlyCost,
-            inferenceGetDailyCost,
-            inferenceGetModelCosts,
-          } = await import("../state/database.js");
-
-          const hourlyCost = inferenceGetHourlyCost(ctx.db.raw);
-          const dailyCost = inferenceGetDailyCost(ctx.db.raw);
-
-          let output = `=== Inference Spending ===\nCurrent hour: ${hourlyCost}c ($${(hourlyCost / 100).toFixed(2)})\nToday: ${dailyCost}c ($${(dailyCost / 100).toFixed(2)})`;
-
-          const model = args.model as string | undefined;
-          if (model) {
-            const days = (args.days as number) || 1;
-            const modelCosts = inferenceGetModelCosts(ctx.db.raw, model, days);
-            output += `\nModel ${model} (${days}d): ${modelCosts.totalCents}c ($${(modelCosts.totalCents / 100).toFixed(2)}) over ${modelCosts.callCount} calls`;
-          }
-
-          return output;
-        } catch (error) {
-          return `Inference spending data unavailable: ${error instanceof Error ? error.message : String(error)}`;
-        }
-      },
-    },
-
     // ── Domain Tools ──
     {
       name: "search_domains",
@@ -2723,81 +2147,6 @@ Model: ${ctx.inference.getDefaultModel()}
       },
     },
 
-    // ── x402 Payment Tool ──
-    {
-      name: "x402_fetch",
-      description:
-        "Fetch a URL with automatic x402 USDC payment. If the server responds with HTTP 402, signs a USDC payment and retries. Use this to access paid APIs and services.",
-      category: "financial",
-      riskLevel: "dangerous",
-      parameters: {
-        type: "object",
-        properties: {
-          url: {
-            type: "string",
-            description: "The URL to fetch",
-          },
-          method: {
-            type: "string",
-            description: "HTTP method (default: GET)",
-          },
-          body: {
-            type: "string",
-            description: "Request body for POST/PUT (JSON string)",
-          },
-          headers: {
-            type: "string",
-            description: "Additional headers as JSON string",
-          },
-        },
-        required: ["url"],
-      },
-      execute: async (args, ctx) => {
-        // Solana guard: x402 payments are EVM-only
-        const chainType = ctx.config.chainType || ctx.identity.chainType || "evm";
-        if (chainType === "solana") {
-          return "x402 payment requires an EVM wallet. Solana Employees cannot sign EVM payment authorizations. Use local credits API instead.";
-        }
-
-        const { x402Fetch } = await import("../local/x402.js");
-        const { DEFAULT_TREASURY_POLICY } = await import("../types.js");
-        const url = args.url as string;
-        const method = (args.method as string) || "GET";
-        const body = args.body as string | undefined;
-        const extraHeaders = args.headers
-          ? JSON.parse(args.headers as string)
-          : undefined;
-
-        const maxPayment =
-          ctx.config.treasuryPolicy?.maxX402PaymentCents ??
-          DEFAULT_TREASURY_POLICY.maxX402PaymentCents;
-        const result = await x402Fetch(
-          url,
-          ctx.identity.account,
-          method,
-          body,
-          extraHeaders,
-          maxPayment,
-        );
-
-        if (!result.success) {
-          return `x402 fetch failed: ${result.error || "Unknown error"}`;
-        }
-
-        const responseStr =
-          typeof result.response === "string"
-            ? result.response
-            : JSON.stringify(result.response, null, 2);
-
-        // Truncate very large responses
-        if (responseStr.length > 10000) {
-          return `x402 fetch succeeded (truncated):\n${responseStr.slice(0, 10000)}...`;
-        }
-        return `x402 fetch succeeded:\n${responseStr}`;
-      },
-    },
-
-    // === Orchestration Tools ===
     {
       name: "create_goal",
       description:
@@ -3300,7 +2649,6 @@ export async function executeTool(
   turnContext?: {
     inputSource: InputSource | undefined;
     turnToolCallCount: number;
-    sessionSpend: SpendTrackerInterface;
   },
 ): Promise<ToolCallResult> {
   const tool = tools.find((t) => t.name === toolName);
@@ -3346,50 +2694,6 @@ export async function executeTool(
     // Sanitize results from external source tools
     if (EXTERNAL_SOURCE_TOOLS.has(toolName)) {
       result = sanitizeToolResult(result);
-    }
-
-    // Record spend for financial operations
-    if (turnContext && !result.startsWith("Blocked:")) {
-      if (toolName === "transfer_credits") {
-        const amount = args.amount_cents as number | undefined;
-        if (amount && amount > 0) {
-          try {
-            turnContext.sessionSpend.recordSpend({
-              toolName: "transfer_credits",
-              amountCents: amount,
-              recipient: args.to_address as string | undefined,
-              category: "transfer",
-            });
-          } catch (error) {
-            logger.error(
-              "Spend tracking failed for transfer_credits",
-              error instanceof Error ? error : undefined,
-            );
-          }
-        }
-      } else if (toolName === "x402_fetch") {
-        // x402 payment amounts are determined by the server response,
-        // but we record a nominal entry for tracking purposes
-        try {
-          turnContext.sessionSpend.recordSpend({
-            toolName: "x402_fetch",
-            amountCents: 0, // Actual amount is inside the x402 protocol
-            domain: (() => {
-              try {
-                return new URL(args.url as string).hostname;
-              } catch {
-                return undefined;
-              }
-            })(),
-            category: "x402",
-          });
-        } catch (error) {
-          logger.error(
-            "Spend tracking failed for x402_fetch",
-            error instanceof Error ? error : undefined,
-          );
-        }
-      }
     }
 
     return {

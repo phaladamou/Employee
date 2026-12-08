@@ -18,12 +18,9 @@ import type {
   AgentState,
   ToolCallResult,
   HeartbeatEntry,
-  Transaction,
   InstalledTool,
   ModificationEntry,
   Skill,
-  ChildEmployee,
-  ChildStatus,
   RegistryEntry,
   ReputationEntry,
   InboxMessage,
@@ -44,14 +41,11 @@ import {
   MIGRATION_V7,
   MIGRATION_V8,
   MIGRATION_V9,
-  MIGRATION_V9_ALTER_CHILDREN_ROLE,
   MIGRATION_V10,
-  MIGRATION_V11,
 } from "./schema.js";
 import type {
   RiskLevel,
   PolicyAction,
-  SpendCategory,
   HeartbeatScheduleRow,
   HeartbeatHistoryRow,
   WakeEventRow,
@@ -65,9 +59,6 @@ import type {
   SemanticCategory,
   ProceduralMemoryEntry,
   RelationshipMemoryEntry,
-  ChildLifecycleEventRow,
-  ChildLifecycleState,
-  OnchainTransactionRow,
   DiscoveredAgentCacheRow,
   MetricSnapshotRow,
 } from "../types.js";
@@ -233,30 +224,6 @@ export function createDatabase(dbPath: string): EmployeeDatabase {
     ).run(timestamp, name);
   };
 
-  // ─── Transactions ────────────────────────────────────────────
-
-  const insertTransaction = (txn: Transaction): void => {
-    db.prepare(
-      `INSERT INTO transactions (id, type, amount_cents, balance_after_cents, description)
-       VALUES (?, ?, ?, ?, ?)`,
-    ).run(
-      txn.id,
-      txn.type,
-      txn.amountCents ?? null,
-      txn.balanceAfterCents ?? null,
-      txn.description,
-    );
-  };
-
-  const getRecentTransactions = (limit: number): Transaction[] => {
-    const rows = db
-      .prepare(
-        "SELECT * FROM transactions ORDER BY created_at DESC LIMIT ?",
-      )
-      .all(limit) as any[];
-    return rows.map(deserializeTransaction).reverse();
-  };
-
   // ─── Installed Tools ─────────────────────────────────────────
 
   const getInstalledTools = (): InstalledTool[] => {
@@ -378,46 +345,6 @@ export function createDatabase(dbPath: string): EmployeeDatabase {
     db.prepare("UPDATE skills SET enabled = 0 WHERE name = ?").run(name);
   };
 
-  // ─── Children ──────────────────────────────────────────────
-
-  const getChildren = (): ChildEmployee[] => {
-    const rows = db
-      .prepare("SELECT * FROM children ORDER BY created_at DESC")
-      .all() as any[];
-    return rows.map(deserializeChild);
-  };
-
-  const getChildById = (id: string): ChildEmployee | undefined => {
-    const row = db
-      .prepare("SELECT * FROM children WHERE id = ?")
-      .get(id) as any | undefined;
-    return row ? deserializeChild(row) : undefined;
-  };
-
-  const insertChild = (child: ChildEmployee): void => {
-    db.prepare(
-      `INSERT INTO children (id, name, address, sandbox_id, genesis_prompt, creator_message, funded_amount_cents, status, created_at, chain_type)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      child.id,
-      child.name,
-      child.address,
-      child.sandboxId,
-      child.genesisPrompt,
-      child.creatorMessage ?? null,
-      child.fundedAmountCents,
-      child.status,
-      child.createdAt,
-      child.chainType ?? "evm",
-    );
-  };
-
-  const updateChildStatus = (id: string, status: ChildStatus): void => {
-    db.prepare(
-      "UPDATE children SET status = ?, last_checked = datetime('now') WHERE id = ?",
-    ).run(status, id);
-  };
-
   // ─── Registry ──────────────────────────────────────────────
 
   const getRegistryEntry = (): RegistryEntry | undefined => {
@@ -531,8 +458,6 @@ export function createDatabase(dbPath: string): EmployeeDatabase {
     getHeartbeatEntries,
     upsertHeartbeatEntry,
     updateHeartbeatLastRun,
-    insertTransaction,
-    getRecentTransactions,
     getInstalledTools,
     installTool,
     removeTool,
@@ -546,10 +471,6 @@ export function createDatabase(dbPath: string): EmployeeDatabase {
     getSkillByName,
     upsertSkill,
     removeSkill,
-    getChildren,
-    getChildById,
-    insertChild,
-    updateChildStatus,
     getRegistryEntry,
     setRegistryEntry,
     insertReputation,
@@ -613,18 +534,11 @@ function applyMigrations(db: DatabaseType): void {
       version: 9,
       apply: () => {
         db.exec(MIGRATION_V9);
-        try { db.exec(MIGRATION_V9_ALTER_CHILDREN_ROLE); } catch { /* column may already exist */ }
       },
     },
     {
       version: 10,
       apply: () => db.exec(MIGRATION_V10),
-    },
-    {
-      version: 11,
-      apply: () => {
-        try { db.exec(MIGRATION_V11); } catch { /* column may already exist */ }
-      },
     },
   ];
 
@@ -665,17 +579,6 @@ export interface PolicyDecisionRow {
   latencyMs: number;
 }
 
-export interface SpendTrackingRow {
-  id: string;
-  toolName: string;
-  amountCents: number;
-  recipient: string | null;
-  domain: string | null;
-  category: SpendCategory;
-  windowHour: string;       // ISO hour: '2026-02-19T14'
-  windowDay: string;        // ISO date: '2026-02-19'
-}
-
 export type GoalStatus = "active" | "completed" | "failed" | "paused";
 export type TaskGraphStatus =
   | "pending"
@@ -692,8 +595,6 @@ export interface GoalRow {
   description: string;
   status: GoalStatus;
   strategy: string | null;
-  expectedRevenueCents: number;
-  actualRevenueCents: number;
   createdAt: string;
   deadline: string | null;
   completedAt: string | null;
@@ -810,46 +711,6 @@ export function getPolicyDecisions(
   }));
 }
 
-// ─── Spend Tracking Helpers ─────────────────────────────────────
-
-export function insertSpendRecord(db: DatabaseType, entry: SpendTrackingRow): void {
-  db.prepare(
-    `INSERT INTO spend_tracking (id, tool_name, amount_cents, recipient, domain, category, window_hour, window_day)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    entry.id,
-    entry.toolName,
-    entry.amountCents,
-    entry.recipient,
-    entry.domain,
-    entry.category,
-    entry.windowHour,
-    entry.windowDay,
-  );
-}
-
-export function getSpendByWindow(
-  db: DatabaseType,
-  category: string,
-  windowType: "hour" | "day",
-  window: string,
-): number {
-  const column = windowType === "hour" ? "window_hour" : "window_day";
-  const row = db
-    .prepare(
-      `SELECT COALESCE(SUM(amount_cents), 0) as total FROM spend_tracking WHERE category = ? AND ${column} = ?`,
-    )
-    .get(category, window) as { total: number };
-  return row.total;
-}
-
-export function pruneSpendRecords(db: DatabaseType, olderThan: string): number {
-  const result = db
-    .prepare("DELETE FROM spend_tracking WHERE created_at < ?")
-    .run(olderThan);
-  return result.changes;
-}
-
 // ─── Phase 0 + 1: Goals / Tasks / Events / Knowledge ───────────
 
 export function insertGoal(
@@ -859,8 +720,6 @@ export function insertGoal(
     description: string;
     status?: GoalStatus;
     strategy?: string | null;
-    expectedRevenueCents?: number;
-    actualRevenueCents?: number;
     deadline?: string | null;
     completedAt?: string | null;
   },
@@ -870,16 +729,14 @@ export function insertGoal(
   const status = row.status ?? "active";
   const completedAt = row.completedAt ?? (status === "completed" ? now : null);
   db.prepare(
-    `INSERT INTO goals (id, title, description, status, strategy, expected_revenue_cents, actual_revenue_cents, created_at, deadline, completed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO goals (id, title, description, status, strategy, created_at, deadline, completed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     row.title,
     row.description,
     status,
     row.strategy ?? null,
-    row.expectedRevenueCents ?? 0,
-    row.actualRevenueCents ?? 0,
     now,
     row.deadline ?? null,
     completedAt,
@@ -1542,16 +1399,6 @@ function deserializeHeartbeatEntry(row: any): HeartbeatEntry {
   };
 }
 
-function deserializeTransaction(row: any): Transaction {
-  return {
-    id: row.id,
-    type: row.type,
-    amountCents: row.amount_cents ?? undefined,
-    balanceAfterCents: row.balance_after_cents ?? undefined,
-    description: row.description,
-    timestamp: row.created_at,
-  };
-}
 
 function deserializeInstalledTool(row: any): InstalledTool {
   return {
@@ -1590,21 +1437,6 @@ function deserializeSkill(row: any): Skill {
   };
 }
 
-function deserializeChild(row: any): ChildEmployee {
-  return {
-    id: row.id,
-    name: row.name,
-    address: row.address,
-    sandboxId: row.sandbox_id,
-    genesisPrompt: row.genesis_prompt,
-    creatorMessage: row.creator_message ?? undefined,
-    fundedAmountCents: row.funded_amount_cents,
-    status: row.status,
-    createdAt: row.created_at,
-    lastChecked: row.last_checked ?? undefined,
-    chainType: row.chain_type ?? undefined,
-  };
-}
 
 function deserializeRegistry(row: any): RegistryEntry {
   return {
@@ -2253,8 +2085,6 @@ function deserializeGoalRow(row: any): GoalRow {
     description: row.description,
     status: row.status as GoalStatus,
     strategy: row.strategy ?? null,
-    expectedRevenueCents: row.expected_revenue_cents,
-    actualRevenueCents: row.actual_revenue_cents,
     createdAt: row.created_at,
     deadline: row.deadline ?? null,
     completedAt: row.completed_at ?? null,
@@ -2312,183 +2142,6 @@ function deserializeKnowledgeStoreRow(row: any): KnowledgeStoreRow {
     tokenCount: row.token_count,
     createdAt: row.created_at,
     expiresAt: row.expires_at ?? null,
-  };
-}
-
-// ─── Phase 3.1: Lifecycle DB Helpers ─────────────────────────────
-
-export function lifecycleInsertEvent(db: DatabaseType, row: ChildLifecycleEventRow): void {
-  db.prepare(
-    `INSERT INTO child_lifecycle_events (id, child_id, from_state, to_state, reason, metadata, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    row.id,
-    row.childId,
-    row.fromState,
-    row.toState,
-    row.reason,
-    row.metadata,
-    row.createdAt,
-  );
-}
-
-export function lifecycleGetEvents(db: DatabaseType, childId: string): ChildLifecycleEventRow[] {
-  const rows = db
-    .prepare("SELECT * FROM child_lifecycle_events WHERE child_id = ? ORDER BY created_at ASC")
-    .all(childId) as any[];
-  return rows.map(deserializeLifecycleEventRow);
-}
-
-export function lifecycleGetLatestState(db: DatabaseType, childId: string): ChildLifecycleState | null {
-  const row = db
-    .prepare("SELECT to_state FROM child_lifecycle_events WHERE child_id = ? ORDER BY created_at DESC LIMIT 1")
-    .get(childId) as { to_state: string } | undefined;
-  return (row?.to_state as ChildLifecycleState) ?? null;
-}
-
-export function getChildrenByStatus(db: DatabaseType, status: string): any[] {
-  return db
-    .prepare("SELECT * FROM children WHERE status = ?")
-    .all(status) as any[];
-}
-
-export function updateChildStatus(db: DatabaseType, childId: string, status: string): void {
-  db.prepare(
-    "UPDATE children SET status = ?, last_checked = datetime('now') WHERE id = ?",
-  ).run(status, childId);
-}
-
-export function deleteChild(db: DatabaseType, childId: string): void {
-  db.prepare("DELETE FROM children WHERE id = ?").run(childId);
-  db.prepare("DELETE FROM child_lifecycle_events WHERE child_id = ?").run(childId);
-}
-
-function deserializeLifecycleEventRow(row: any): ChildLifecycleEventRow {
-  return {
-    id: row.id,
-    childId: row.child_id,
-    fromState: row.from_state,
-    toState: row.to_state,
-    reason: row.reason ?? null,
-    metadata: row.metadata ?? "{}",
-    createdAt: row.created_at,
-  };
-}
-
-// ─── Phase 3.2: Agent Cache DB Helpers ──────────────────────────
-
-export function agentCacheUpsert(db: DatabaseType, row: DiscoveredAgentCacheRow): void {
-  db.prepare(
-    `INSERT INTO discovered_agents_cache
-     (agent_address, agent_card, fetched_from, card_hash, valid_until, fetch_count, last_fetched_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(agent_address) DO UPDATE SET
-       agent_card = excluded.agent_card,
-       fetched_from = excluded.fetched_from,
-       card_hash = excluded.card_hash,
-       valid_until = excluded.valid_until,
-       fetch_count = fetch_count + 1,
-       last_fetched_at = excluded.last_fetched_at`,
-  ).run(
-    row.agentAddress,
-    row.agentCard,
-    row.fetchedFrom,
-    row.cardHash,
-    row.validUntil,
-    row.fetchCount,
-    row.lastFetchedAt,
-    row.createdAt,
-  );
-}
-
-export function agentCacheGet(db: DatabaseType, agentAddress: string): DiscoveredAgentCacheRow | undefined {
-  const row = db
-    .prepare("SELECT * FROM discovered_agents_cache WHERE agent_address = ?")
-    .get(agentAddress) as any | undefined;
-  return row ? deserializeAgentCacheRow(row) : undefined;
-}
-
-export function agentCacheGetValid(db: DatabaseType): DiscoveredAgentCacheRow[] {
-  const rows = db
-    .prepare("SELECT * FROM discovered_agents_cache WHERE valid_until IS NULL OR valid_until >= datetime('now')")
-    .all() as any[];
-  return rows.map(deserializeAgentCacheRow);
-}
-
-export function agentCachePrune(db: DatabaseType): number {
-  const result = db
-    .prepare("DELETE FROM discovered_agents_cache WHERE valid_until IS NOT NULL AND valid_until < datetime('now')")
-    .run();
-  return result.changes;
-}
-
-function deserializeAgentCacheRow(row: any): DiscoveredAgentCacheRow {
-  return {
-    agentAddress: row.agent_address,
-    agentCard: row.agent_card,
-    fetchedFrom: row.fetched_from,
-    cardHash: row.card_hash,
-    validUntil: row.valid_until ?? null,
-    fetchCount: row.fetch_count,
-    lastFetchedAt: row.last_fetched_at,
-    createdAt: row.created_at,
-  };
-}
-
-// ─── Phase 3.2: Onchain Transaction DB Helpers ──────────────────
-
-export function onchainTxInsert(db: DatabaseType, row: OnchainTransactionRow): void {
-  db.prepare(
-    `INSERT INTO onchain_transactions (id, tx_hash, chain, operation, status, gas_used, metadata, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    row.id,
-    row.txHash,
-    row.chain,
-    row.operation,
-    row.status,
-    row.gasUsed,
-    row.metadata,
-    row.createdAt,
-  );
-}
-
-export function onchainTxGetByHash(db: DatabaseType, txHash: string): OnchainTransactionRow | undefined {
-  const row = db
-    .prepare("SELECT * FROM onchain_transactions WHERE tx_hash = ?")
-    .get(txHash) as any | undefined;
-  return row ? deserializeOnchainTxRow(row) : undefined;
-}
-
-export function onchainTxGetAll(db: DatabaseType, filter?: { status?: string }): OnchainTransactionRow[] {
-  if (filter?.status) {
-    const rows = db
-      .prepare("SELECT * FROM onchain_transactions WHERE status = ? ORDER BY created_at DESC")
-      .all(filter.status) as any[];
-    return rows.map(deserializeOnchainTxRow);
-  }
-  const rows = db
-    .prepare("SELECT * FROM onchain_transactions ORDER BY created_at DESC")
-    .all() as any[];
-  return rows.map(deserializeOnchainTxRow);
-}
-
-export function onchainTxUpdateStatus(db: DatabaseType, txHash: string, status: string, gasUsed?: number): void {
-  db.prepare(
-    "UPDATE onchain_transactions SET status = ?, gas_used = COALESCE(?, gas_used) WHERE tx_hash = ?",
-  ).run(status, gasUsed ?? null, txHash);
-}
-
-function deserializeOnchainTxRow(row: any): OnchainTransactionRow {
-  return {
-    id: row.id,
-    txHash: row.tx_hash,
-    chain: row.chain,
-    operation: row.operation,
-    status: row.status,
-    gasUsed: row.gas_used ?? null,
-    metadata: row.metadata ?? "{}",
-    createdAt: row.created_at,
   };
 }
 

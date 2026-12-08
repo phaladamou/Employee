@@ -21,10 +21,6 @@ export interface CustomRoleDef {
   model: string;
   maxTokensPerTurn?: number;
   maxTurnsPerTask?: number;
-  treasuryLimits?: {
-    maxSingleTransfer: number;
-    maxDailySpend: number;
-  };
   rationale: string;
 }
 
@@ -60,8 +56,6 @@ export interface PlannerGoalInput {
   status: Goal["status"] | string;
   strategy: string | null;
   rootTasks: string[];
-  expectedRevenueCents: number;
-  actualRevenueCents: number;
   createdAt: string;
   deadline: string | null;
 }
@@ -140,8 +134,6 @@ export function goalToPlannerInput(goal: Goal): PlannerGoalInput {
     status: goal.status,
     strategy: goal.strategy,
     rootTasks: [...goal.rootTasks],
-    expectedRevenueCents: goal.expectedRevenueCents,
-    actualRevenueCents: goal.actualRevenueCents,
     createdAt: goal.createdAt,
     deadline: goal.deadline,
   };
@@ -172,8 +164,6 @@ export function createPlannerGoalFromTask(task: Pick<
     status: task.status,
     strategy: `Subplan for goal ${task.goalId}`,
     rootTasks: [...task.dependencies],
-    expectedRevenueCents: 0,
-    actualRevenueCents: 0,
     createdAt: task.metadata.createdAt,
     deadline: null,
   };
@@ -326,7 +316,7 @@ You CANNOT:
 - Access external APIs, web search, or tools - you work with provided context
 - Modify existing plans that are currently executing (use replan flow instead)
 - Make commitments about timelines to external parties
-- Override budget limits or treasury policies
+- Override budget limits
 - Create tasks that require tools not available to the assigned agent role
 </constraints>
 
@@ -336,16 +326,15 @@ You CANNOT:
 3. Cost estimates must be conservative (overestimate by 20%)
 4. Never plan tasks that exceed available budget
 5. Always include a "validate" task after any deployment or external action
-6. Revenue-generating tasks should have ROI > 2x within 30 days
-7. Prefer small, testable increments over large monolithic tasks
-8. Include dependency edges - a task cannot start until its deps complete
-9. Flag tasks that require human interaction vs. fully autonomous
-10. If a goal seems infeasible with current resources, say so - don't
+6. Prefer small, testable increments over large monolithic tasks
+7. Include dependency edges - a task cannot start until its deps complete
+8. Flag tasks that require human interaction vs. fully autonomous
+9. If a goal seems infeasible with current resources, say so - don't
     hallucinate a plan
-11. Maximum 20 tasks per plan (if more needed, decompose into sub-goals)
-12. No task should take more than 4 hours - split longer tasks
-13. Include at least one checkpoint task per 5 execution tasks
-14. Parallelizable tasks should have no mutual dependencies
+10. Maximum 20 tasks per plan (if more needed, decompose into sub-goals)
+11. No task should take more than 4 hours - split longer tasks
+12. Include at least one checkpoint task per 5 execution tasks
+13. Parallelizable tasks should have no mutual dependencies
 </decomposition_rules>
 
 <custom_roles>
@@ -358,7 +347,6 @@ When defining a custom role:
   format as predefined roles: identity, mission, capabilities, constraints,
   output format, anti-patterns, circuit breakers
 - Only grant tools the role needs (principle of least privilege)
-- Set treasury limits proportional to expected costs
 - Explain in \`rationale\` why no predefined role suffices
 - Prefer composing from existing roles' capabilities over inventing from scratch
 - Previously created custom roles (listed above) can be reused by name
@@ -546,8 +534,6 @@ function buildPlannerUserPrompt(params: {
       status: params.goal.status,
       strategy: params.goal.strategy,
       rootTasks: params.goal.rootTasks,
-      expectedRevenueCents: params.goal.expectedRevenueCents,
-      actualRevenueCents: params.goal.actualRevenueCents,
       createdAt: params.goal.createdAt,
       deadline: params.goal.deadline,
     },
@@ -612,20 +598,6 @@ function validateCustomRole(value: unknown, path: string): CustomRoleDef {
 
   if (record.maxTurnsPerTask !== undefined) {
     role.maxTurnsPerTask = requiredPositiveInteger(record.maxTurnsPerTask, `${path}.maxTurnsPerTask`);
-  }
-
-  if (record.treasuryLimits !== undefined) {
-    const treasury = asRecord(record.treasuryLimits, `${path}.treasuryLimits`);
-    role.treasuryLimits = {
-      maxSingleTransfer: requiredNonNegativeNumber(
-        treasury.maxSingleTransfer,
-        `${path}.treasuryLimits.maxSingleTransfer`,
-      ),
-      maxDailySpend: requiredNonNegativeNumber(
-        treasury.maxDailySpend,
-        `${path}.treasuryLimits.maxDailySpend`,
-      ),
-    };
   }
 
   return role;

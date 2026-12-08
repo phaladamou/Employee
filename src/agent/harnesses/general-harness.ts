@@ -309,7 +309,6 @@ When calling task_done, provide:
           {
             inputSource: this.context.inputSource,
             turnToolCallCount: this.transferToolCallCount,
-            sessionSpend: this.context.spendTracker ?? NOOP_SPEND_TRACKER,
           },
         );
         if (tool.name === "transfer_credits") {
@@ -357,7 +356,6 @@ When calling task_done, provide:
               {
                 inputSource: this.context.inputSource,
                 turnToolCallCount: this.transferToolCallCount,
-                sessionSpend: this.context.spendTracker ?? NOOP_SPEND_TRACKER,
               },
             );
 

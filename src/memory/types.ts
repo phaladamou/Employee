@@ -51,7 +51,6 @@ const STRATEGIC_TOOLS = new Set([
   "update_genesis_prompt",
   "edit_own_file",
   "modify_heartbeat",
-  "spawn_child",
   "register_erc8004",
   "update_agent_card",
   "install_mcp_server",
@@ -83,13 +82,10 @@ const COMMUNICATION_TOOLS = new Set([
 ]);
 
 const MAINTENANCE_TOOLS = new Set([
-  "check_credits",
-  "check_usdc_balance",
   "system_synopsis",
   "heartbeat_ping",
   "list_sandboxes",
   "list_skills",
-  "list_children",
   "list_models",
   "check_reputation",
   "git_status",

@@ -53,7 +53,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
     const inputType = classifyInput(formatted);
     if (inputType === "mission") {
       log(config, "[MISSION] Input classifié comme mission");
-      const goal: Goal = { id: ulid(), title: formatted.substring(0, 100), description: formatted, status: "active", strategy: null, rootTasks: [], expectedRevenueCents: 0, actualRevenueCents: 0, createdAt: new Date().toISOString(), deadline: null };
+      const goal: Goal = { id: ulid(), title: formatted.substring(0, 100), description: formatted, status: "active", strategy: null, rootTasks: [], createdAt: new Date().toISOString(), deadline: null };
       await missionControl.startMission(goal);
       log(config, "[MISSION CONTROL] Mission démarrée: " + goal.id);
       plan = createPlan(goal.id, goal.description);
@@ -75,7 +75,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
 
   while (running && maxTurns > 0) {
     try {
-      const systemPrompt = buildSystemPrompt({ identity, config, financial: { creditsCents: 0, usdcBalance: 0, lastChecked: new Date().toISOString() }, state: db.getAgentState(), db, tools, skills, isFirstRun: false });
+      const systemPrompt = buildSystemPrompt({ identity, config, state: db.getAgentState(), db, tools, skills, isFirstRun: false });
 
       let memoryBlock: string | undefined;
       try {

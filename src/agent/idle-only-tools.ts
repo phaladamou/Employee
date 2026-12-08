@@ -1,10 +1,6 @@
 const IDLE_ONLY_TOOL_NAMES = [
-  "check_credits",
-  "check_usdc_balance",
   "system_synopsis",
   "review_memory",
-  "list_children",
-  "check_child_status",
   "list_sandboxes",
   "list_models",
   "list_skills",
@@ -14,7 +10,6 @@ const IDLE_ONLY_TOOL_NAMES = [
   "recall_facts",
   "recall_procedure",
   "heartbeat_ping",
-  "check_inference_spending",
   "orchestrator_status",
   "list_goals",
   "get_plan",

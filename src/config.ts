@@ -6,8 +6,8 @@
 
 import fs from "fs";
 import path from "path";
-import type { EmployeeConfig, TreasuryPolicy, ModelStrategyConfig, SoulConfig } from "./types.js";
-import { DEFAULT_CONFIG, DEFAULT_TREASURY_POLICY, DEFAULT_MODEL_STRATEGY_CONFIG, DEFAULT_SOUL_CONFIG } from "./types.js";
+import type { EmployeeConfig, ModelStrategyConfig, SoulConfig } from "./types.js";
+import { DEFAULT_CONFIG, DEFAULT_MODEL_STRATEGY_CONFIG, DEFAULT_SOUL_CONFIG } from "./types.js";
 import { getEmployeeDir } from "./identity/wallet.js";
 import { loadApiKeyFromConfig } from "./identity/provision.js";
 import { createLogger } from "./observability/logger.js";
@@ -30,11 +30,6 @@ export function loadConfig(): EmployeeConfig | null {
     const raw = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     const apiKey = raw.LocalApiKey || loadApiKeyFromConfig();
 
-    const treasuryPolicy: TreasuryPolicy = {
-      ...DEFAULT_TREASURY_POLICY,
-      ...(raw.treasuryPolicy ?? {}),
-    };
-
     const modelStrategy: ModelStrategyConfig = {
       ...DEFAULT_MODEL_STRATEGY_CONFIG,
       ...(raw.modelStrategy ?? {}),
@@ -50,7 +45,6 @@ export function loadConfig(): EmployeeConfig | null {
       ...raw,
       sandboxId: typeof raw.sandboxId === "string" ? raw.sandboxId.trim() : DEFAULT_CONFIG.sandboxId,
       LocalApiKey: apiKey,
-      treasuryPolicy,
       modelStrategy,
       soulConfig,
       chainType: raw.chainType || "local",
@@ -69,7 +63,6 @@ export function saveConfig(config: EmployeeConfig): void {
   const configPath = getConfigPath();
   const toSave = {
     ...config,
-    treasuryPolicy: config.treasuryPolicy ?? DEFAULT_TREASURY_POLICY,
     modelStrategy: config.modelStrategy ?? DEFAULT_MODEL_STRATEGY_CONFIG,
     soulConfig: config.soulConfig ?? DEFAULT_SOUL_CONFIG,
   };
@@ -98,7 +91,6 @@ export function createConfig(params: {
   anthropicApiKey?: string;
   ollamaBaseUrl?: string;
   parentAddress?: string;
-  treasuryPolicy?: TreasuryPolicy;
   chainType?: ChainType;
 }): EmployeeConfig {
   const normalizedSandboxId = (params.sandboxId || "").trim();
@@ -122,9 +114,7 @@ export function createConfig(params: {
     walletAddress: params.walletAddress,
     version: DEFAULT_CONFIG.version || "0.2.1",
     skillsDir: DEFAULT_CONFIG.skillsDir || "~/.employee/skills",
-    maxChildren: DEFAULT_CONFIG.maxChildren || 3,
     parentAddress: params.parentAddress,
-    treasuryPolicy: params.treasuryPolicy ?? DEFAULT_TREASURY_POLICY,
     chainType: params.chainType || "local",
   };
 }

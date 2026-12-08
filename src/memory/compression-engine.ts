@@ -67,7 +67,6 @@ export interface ConversationCheckpoint {
   activeGoalIds: string[];
   activeTaskIds: string[];
   keyDecisions: string[];
-  financialState: any;
   turnCount: number;
   tokensSaved: number;
   createdAt: string;
@@ -419,7 +418,6 @@ export class CompressionEngine {
 
     const active = this.collectActiveTasksAndGoals(allEvents);
     const keyDecisions = this.extractKeyDecisions(eventsBeforeBoundary);
-    const financialState = this.extractFinancialState(allEvents);
     const agentAddress = this.pickAgentAddress(allEvents);
 
     let tokensSaved = 0;
@@ -439,7 +437,6 @@ export class CompressionEngine {
       activeGoalIds: active.activeGoalIds,
       activeTaskIds: active.activeTaskIds,
       keyDecisions,
-      financialState,
       turnCount: turnEvents.length,
       tokensSaved,
       createdAt: new Date().toISOString(),
@@ -698,33 +695,6 @@ export class CompressionEngine {
       .map((event) => normalizeContent(event.content, 180))
       .filter((line) => /decision|decide|chose|selected|approved/i.test(line))
       .slice(-10);
-  }
-
-  private extractFinancialState(events: StreamEvent[]): any {
-    const latestFinancialEvents = events
-      .filter((event) => event.type === "financial" || event.type === "revenue")
-      .slice(-10)
-      .map((event) => ({
-        id: event.id,
-        type: event.type,
-        createdAt: event.createdAt,
-        content: normalizeContent(event.content, 300),
-      }));
-
-    const knownFinancialFacts = this.knowledgeStore
-      .getByCategory("financial")
-      .slice(-5)
-      .map((entry) => ({
-        id: entry.id,
-        key: entry.key,
-        confidence: entry.confidence,
-        content: normalizeContent(entry.content, 300),
-      }));
-
-    return {
-      latestFinancialEvents,
-      knownFinancialFacts,
-    };
   }
 
   private selectRetainedTurnWindow(turnEvents: StreamEvent[], keepN: number): StreamEvent[] {

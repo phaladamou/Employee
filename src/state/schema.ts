@@ -61,17 +61,6 @@ export const CREATE_TABLES = `
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
-  -- Financial transaction log
-  -- Application-level validation: type must be one of 'transfer_out','transfer_in','credit_purchase','topup','x402_payment','inference'
-  CREATE TABLE IF NOT EXISTS transactions (
-    id TEXT PRIMARY KEY,
-    type TEXT NOT NULL,
-    amount_cents INTEGER,
-    balance_after_cents INTEGER,
-    description TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-
   -- Installed tools and MCP servers
   CREATE TABLE IF NOT EXISTS installed_tools (
     id TEXT PRIMARY KEY,
@@ -114,21 +103,6 @@ export const CREATE_TABLES = `
     installed_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
-  -- Spawned child Employees
-  -- Application-level validation: status must be one of 'spawning','running','sleeping','dead','unknown'
-  CREATE TABLE IF NOT EXISTS children (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    address TEXT NOT NULL,
-    sandbox_id TEXT NOT NULL,
-    genesis_prompt TEXT NOT NULL,
-    creator_message TEXT,
-    funded_amount_cents INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'spawning',
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    last_checked TEXT
-  );
-
   -- ERC-8004 registration state
   CREATE TABLE IF NOT EXISTS registry (
     agent_id TEXT PRIMARY KEY,
@@ -155,10 +129,8 @@ export const CREATE_TABLES = `
   CREATE INDEX IF NOT EXISTS idx_turns_timestamp ON turns(timestamp);
   CREATE INDEX IF NOT EXISTS idx_turns_state ON turns(state);
   CREATE INDEX IF NOT EXISTS idx_tool_calls_turn ON tool_calls(turn_id);
-  CREATE INDEX IF NOT EXISTS idx_transactions_type ON transactions(type);
   CREATE INDEX IF NOT EXISTS idx_modifications_type ON modifications(type);
   CREATE INDEX IF NOT EXISTS idx_skills_enabled ON skills(enabled);
-  CREATE INDEX IF NOT EXISTS idx_children_status ON children(status);
   CREATE INDEX IF NOT EXISTS idx_reputation_to ON reputation(to_agent);
 
   -- Inbox messages table
@@ -210,21 +182,6 @@ export const MIGRATION_V4 = `
   CREATE INDEX IF NOT EXISTS idx_policy_decisions_decision ON policy_decisions(decision);
 
   -- Spend tracking table
-  CREATE TABLE IF NOT EXISTS spend_tracking (
-    id TEXT PRIMARY KEY,
-    tool_name TEXT NOT NULL,
-    amount_cents INTEGER NOT NULL,
-    recipient TEXT,
-    domain TEXT,
-    category TEXT NOT NULL CHECK(category IN ('transfer','x402','inference','other')),
-    window_hour TEXT NOT NULL,
-    window_day TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-
-  CREATE INDEX IF NOT EXISTS idx_spend_hour ON spend_tracking(category, window_hour);
-  CREATE INDEX IF NOT EXISTS idx_spend_day ON spend_tracking(category, window_day);
-
   -- Heartbeat schedule (Phase 1.1)
   CREATE TABLE IF NOT EXISTS heartbeat_schedule (
     task_name TEXT PRIMARY KEY,
@@ -327,19 +284,6 @@ export const MIGRATION_V2 = `
     installed_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
-  CREATE TABLE IF NOT EXISTS children (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    address TEXT NOT NULL,
-    sandbox_id TEXT NOT NULL,
-    genesis_prompt TEXT NOT NULL,
-    creator_message TEXT,
-    funded_amount_cents INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'spawning',
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    last_checked TEXT
-  );
-
   CREATE TABLE IF NOT EXISTS registry (
     agent_id TEXT PRIMARY KEY,
     agent_uri TEXT NOT NULL,
@@ -360,7 +304,6 @@ export const MIGRATION_V2 = `
   );
 
   CREATE INDEX IF NOT EXISTS idx_skills_enabled ON skills(enabled);
-  CREATE INDEX IF NOT EXISTS idx_children_status ON children(status);
   CREATE INDEX IF NOT EXISTS idx_reputation_to ON reputation(to_agent);
 `;
 
@@ -525,21 +468,6 @@ export const MIGRATION_V6 = `
 export const MIGRATION_V7 = `
   -- === Phase 3.1: Replication Lifecycle ===
 
-  CREATE TABLE IF NOT EXISTS child_lifecycle_events (
-    id TEXT PRIMARY KEY,
-    child_id TEXT NOT NULL,
-    from_state TEXT NOT NULL,
-    to_state TEXT NOT NULL CHECK(to_state IN (
-      'requested','sandbox_created','runtime_ready','wallet_verified',
-      'funded','starting','healthy','unhealthy','stopped','failed','cleaned_up'
-    )),
-    reason TEXT,
-    metadata TEXT DEFAULT '{}',
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-
-  CREATE INDEX IF NOT EXISTS idx_child_events ON child_lifecycle_events(child_id, created_at);
-
   -- === Phase 3.2: Social & Registry ===
 
   CREATE TABLE IF NOT EXISTS discovered_agents_cache (
@@ -552,19 +480,6 @@ export const MIGRATION_V7 = `
     last_fetched_at TEXT NOT NULL DEFAULT (datetime('now')),
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
-
-  CREATE TABLE IF NOT EXISTS onchain_transactions (
-    id TEXT PRIMARY KEY,
-    tx_hash TEXT NOT NULL UNIQUE,
-    chain TEXT NOT NULL,
-    operation TEXT NOT NULL,
-    status TEXT NOT NULL CHECK(status IN ('pending','confirmed','failed')),
-    gas_used INTEGER,
-    metadata TEXT DEFAULT '{}',
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-
-  CREATE INDEX IF NOT EXISTS idx_onchain_status ON onchain_transactions(status);
 `;
 
 // === Phase 4.1: Observability ===
@@ -643,19 +558,6 @@ export const MIGRATION_V9 = `
   CREATE INDEX idx_events_agent ON event_stream(agent_address, created_at);
   CREATE INDEX idx_events_goal ON event_stream(goal_id, created_at);
   CREATE INDEX idx_events_type ON event_stream(type, created_at);
-`;
-
-// Role column for children table (must be separate statement for SQLite ALTER)
-export const MIGRATION_V9_ALTER_CHILDREN_ROLE = `
-  ALTER TABLE children ADD COLUMN role TEXT DEFAULT 'generalist';
-`;
-
-// === Solana Integration: Chain Type Column ===
-
-export const MIGRATION_V11 = `
-  -- Schema version: 11
-  -- Add chain_type column to children table for multi-chain support
-  ALTER TABLE children ADD COLUMN chain_type TEXT DEFAULT 'evm';
 `;
 
 export const MIGRATION_V10 = `

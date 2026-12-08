@@ -17,11 +17,7 @@ function detectShell(command: string): string {
 
 export function createlocalClient(config: any) {
   return {
-    async getCreditsBalance(): Promise<number> { return 0; },
     async registerEmployee(...args: any[]): Promise<any> { return null; },
-    async getUsdcBalance(address?: string): Promise<number> { return 0; },
-    async topupCredits(...args: any[]): Promise<any> { return { success: false }; },
-    async x402Fetch(url: string, options?: any): Promise<any> { return fetch(url, options); },
     
     async exec(command: string, timeoutMs?: number): Promise<{ stdout: string; stderr: string; exitCode: number }> {
       try {

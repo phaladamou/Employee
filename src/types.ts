@@ -28,19 +28,6 @@ export interface TreasuryPolicy {
   requireConfirmationAboveCents: number;
 }
 
-export const DEFAULT_TREASURY_POLICY: TreasuryPolicy = {
-  maxSingleTransferCents: 5000,
-  maxHourlyTransferCents: 10000,
-  maxDailyTransferCents: 25000,
-  minimumReserveCents: 1000,
-  maxX402PaymentCents: 100,
-  x402AllowedDomains: ["localhost"],
-  transferCooldownMs: 0,
-  maxTransfersPerTurn: 2,
-  maxInferenceDailyCents: 50000,
-  requireConfirmationAboveCents: 1000,
-};
-
 export interface ModelStrategyConfig {
   inferenceModel: string;
   lowComputeModel: string;
@@ -95,12 +82,10 @@ export interface EmployeeConfig {
   walletAddress?: string;
   version: string;
   skillsDir?: string;
-  maxChildren?: number;
   maxTurnsPerCycle?: number;
   parentAddress?: string;
   socialRelayUrl?: string;
   rpcUrl?: string;
-  treasuryPolicy?: TreasuryPolicy;
   modelStrategy?: ModelStrategyConfig;
   soulConfig?: SoulConfig;
   chainType?: ChainType;
@@ -113,7 +98,6 @@ export const DEFAULT_CONFIG: Partial<EmployeeConfig> = {
   logLevel: "info",
   version: "0.2.1",
   skillsDir: "~/.employee/skills",
-  maxChildren: 3,
   maxTurnsPerCycle: 5,
 };
 
@@ -417,22 +401,6 @@ export interface ModelRegistryRow {
   updatedAt: string;
 }
 
-export type ChildStatus = "spawning" | "running" | "sleeping" | "dead" | "unknown" | "requested" | "sandbox_created" | "runtime_ready" | "wallet_verified" | "funded" | "starting" | "healthy" | "unhealthy" | "stopped" | "failed" | "cleaned_up";
-
-export interface ChildEmployee {
-  id: string;
-  name: string;
-  address: string;
-  sandboxId: string;
-  genesisPrompt: string;
-  creatorMessage?: string;
-  fundedAmountCents: number;
-  status: ChildStatus;
-  createdAt: string;
-  lastChecked?: string;
-  chainType?: ChainType;
-}
-
 export interface HeartbeatEntry {
   name: string;
   schedule: string;
@@ -441,15 +409,6 @@ export interface HeartbeatEntry {
   lastRun?: string;
   nextRun?: string;
   params?: Record<string, unknown>;
-}
-
-export interface Transaction {
-  id: string;
-  type: string;
-  amountCents?: number;
-  balanceAfterCents?: number;
-  description: string;
-  timestamp: string;
 }
 
 export interface InstalledTool {
@@ -501,7 +460,6 @@ export interface InboxMessage {
 }
 
 export type PolicyAction = "allow" | "deny" | "quarantine";
-export type SpendCategory = "transfer" | "x402" | "inference" | "other";
 export type AuthorityLevel = "system" | "agent" | "external";
 
 export interface HeartbeatScheduleRow {
@@ -609,29 +567,6 @@ export interface InferenceCostRow {
   createdAt: string;
 }
 
-export interface ChildLifecycleEventRow {
-  id: string;
-  childId: string;
-  fromState: string;
-  toState: string;
-  reason: string | null;
-  metadata: string;
-  createdAt: string;
-}
-
-export type ChildLifecycleState = "requested" | "sandbox_created" | "runtime_ready" | "wallet_verified" | "funded" | "starting" | "healthy" | "unhealthy" | "stopped" | "failed" | "cleaned_up";
-
-export interface OnchainTransactionRow {
-  id: string;
-  txHash: string;
-  chain: string;
-  operation: string;
-  status: "pending" | "confirmed" | "failed";
-  gasUsed: number | null;
-  metadata: string;
-  createdAt: string;
-}
-
 export interface DiscoveredAgentCacheRow {
   agentAddress: string;
   agentCard: string;
@@ -696,8 +631,6 @@ export interface EmployeeDatabase {
   getHeartbeatEntries(): HeartbeatEntry[];
   upsertHeartbeatEntry(entry: HeartbeatEntry): void;
   updateHeartbeatLastRun(name: string, timestamp: string): void;
-  insertTransaction(txn: Transaction): void;
-  getRecentTransactions(limit: number): Transaction[];
   getInstalledTools(): InstalledTool[];
   installTool(tool: InstalledTool): void;
   removeTool(id: string): void;
@@ -710,10 +643,6 @@ export interface EmployeeDatabase {
   getSkillByName(name: string): Skill | undefined;
   upsertSkill(skill: Skill): void;
   removeSkill(name: string): void;
-  getChildren(): ChildEmployee[];
-  getChildById(id: string): ChildEmployee | undefined;
-  insertChild(child: ChildEmployee): void;
-  updateChildStatus(id: string, status: ChildStatus): void;
   getRegistryEntry(): RegistryEntry | undefined;
   setRegistryEntry(entry: RegistryEntry): void;
   insertReputation(entry: ReputationEntry): void;
@@ -734,12 +663,7 @@ export interface localClient {
   readFile(path: string): Promise<string>;
   exposePort(port: number): Promise<PortInfo>;
   removePort(port: number): Promise<void>;
-  getCreditsBalance(): Promise<number>;
-  transferCredits(toAddress: string, amountCents: number, note?: string): Promise<CreditTransferResult>;
   listModels(): Promise<ModelInfo[]>;
-  getUsdcBalance(address?: string): Promise<number>;
-  topupCredits(params?: any): Promise<any>;
-  x402Fetch(url: string, options?: any): Promise<any>;
 }
 
 export interface ExecResult {
@@ -752,14 +676,6 @@ export interface PortInfo {
   port: number;
   publicUrl: string;
   sandboxId: string;
-}
-
-export interface CreditTransferResult {
-  transferId: string;
-  status: string;
-  toAddress: string;
-  amountCents: number;
-  balanceAfterCents?: number;
 }
 
 export interface ModelInfo {
@@ -777,12 +693,6 @@ export interface SpendTrackerInterface {
   getTotalSpend(category: string, since: Date): number;
   checkLimit(amount: number, category: string, limits: TreasuryPolicy): { allowed: boolean; reason?: string };
   pruneOldRecords(retentionDays: number): number;
-}
-
-export interface FinancialState {
-  creditsCents: number;
-  usdcBalance: number;
-  lastChecked: string;
 }
 
 export interface TokenBudget {

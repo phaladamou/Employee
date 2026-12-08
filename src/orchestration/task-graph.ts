@@ -62,8 +62,6 @@ export interface Goal {
   status: GoalStatus;
   strategy: string | null;
   rootTasks: string[];
-  expectedRevenueCents: number;
-  actualRevenueCents: number;
   createdAt: string;
   deadline: string | null;
 }
@@ -496,8 +494,6 @@ function goalRowToGoal(row: GoalRow, rootTasks: string[]): Goal {
     status: row.status,
     strategy: row.strategy,
     rootTasks,
-    expectedRevenueCents: row.expectedRevenueCents,
-    actualRevenueCents: row.actualRevenueCents,
     createdAt: row.createdAt,
     deadline: row.deadline,
   };

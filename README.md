@@ -121,7 +121,6 @@ Employee
 ├── Skills
 ├── Registry (Agent Cards, Discovery, Capabilities)
 ├── Self Modification (Audit, Code, Upstream)
-├── Replication (Lifecycle, Lineage, Health, Spawn)
 ├── State (Database)
 └── Runtime Infrastructure (Heartbeat, Observability, Identity, Security, Local Environment)
 ```

@@ -499,10 +499,6 @@ function categoriesFromRole(agentRole?: string): KnowledgeCategory[] {
   if (!agentRole) return [];
   const normalized = agentRole.toLowerCase();
 
-  if (includesAny(normalized, ["finance", "treasury", "accounting", "billing"])) {
-    return ["financial", "market"];
-  }
-
   if (includesAny(normalized, ["research", "analyst", "strategist"])) {
     return ["market", "technical", "social"];
   }
