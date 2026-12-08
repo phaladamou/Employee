@@ -228,17 +228,17 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
     [appendBlocks, appendLines],
   );
 
-  const handleSubmit = useCallback(
-    (value: string) => {
-      const text = value.trim();
-      if (text === "" || running || menuOpen) return;
-      appendLines([makeLine("user", text)]);
+  const submitText = useCallback(
+    (text: string) => {
+      const clean = text.trim();
+      if (clean === "" || running || menuOpen) return;
+      appendLines([makeLine("user", clean)]);
       setInput("");
       setSuggestions([]);
       setStreaming("");
       setRunning(true);
       void runner
-        .submitMission(text, handleEvent)
+        .submitMission(clean, handleEvent)
         .catch((err: unknown) =>
           appendLines([makeLine("error", `Mission failed: ${err instanceof Error ? err.message : String(err)}`)]),
         )
@@ -247,16 +247,23 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
     [appendLines, handleEvent, menuOpen, runner, running],
   );
 
+  const handleSubmit = useCallback(
+    (value: string) => {
+      submitText(value);
+    },
+    [submitText],
+  );
+
   const handleChange = useCallback(
     (value: string) => {
-      // Single 1/2/3 on an empty input fills the matching suggestion.
+      // Single 1/2/3 on an empty input sends the matching suggestion directly.
       if (input === "" && /^[123]$/.test(value) && suggestions.length >= Number(value)) {
-        setInput(suggestions[Number(value) - 1] ?? "");
+        submitText(suggestions[Number(value) - 1] ?? "");
         return;
       }
       setInput(value);
     },
-    [input, suggestions],
+    [input, submitText, suggestions],
   );
 
   const activateMenu = useCallback(
@@ -300,7 +307,7 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
         return;
       }
       if (key.return) {
-        setInput(suggestions[selSugg] ?? "");
+        submitText(suggestions[selSugg] ?? "");
         return;
       }
     }
@@ -355,7 +362,7 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
 
       {suggestions.length > 0 && !running && (
         <Box flexDirection="column" paddingX={1}>
-          <Text dimColor>↑↓ to choose, Enter to fill (or type 1-{suggestions.length}):</Text>
+          <Text dimColor>↑↓ to choose, Enter to send (or type 1-{suggestions.length}):</Text>
           {suggestions.map((s, i) => (
             <Text key={i} color="green" bold={i === selSugg} dimColor={i !== selSugg}>
               {i === selSugg ? "❯ " : "  "}[{i + 1}] {s}

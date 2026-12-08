@@ -115,7 +115,7 @@ describe("TUI App", () => {
     unmount();
   });
 
-  it("navigates suggestions with arrows and fills on Enter", async () => {
+  it("navigates suggestions with arrows and sends on Enter", async () => {
     const runner = makeRunner();
     const { lastFrame, stdin, unmount } = render(
       <App runner={runner} agentName="Employee" connectionLabel="test" />,
@@ -130,10 +130,11 @@ describe("TUI App", () => {
     expect(lastFrame() ?? "").toContain("[1] First next");
     stdin.write("\u001B[B"); // down arrow -> select second
     await tick();
-    stdin.write("\r"); // Enter fills (input was empty)
+    stdin.write("\r"); // Enter sends directly (input was empty)
     await tick();
     expect(lastFrame() ?? "").toContain("Second next");
-    expect(runner.calls).toHaveLength(1); // fill only, not submitted
+    expect(runner.calls).toHaveLength(2);
+    expect(runner.calls[1].mission).toBe("Second next");
     unmount();
   });
 
@@ -178,7 +179,7 @@ describe("TUI App", () => {
     unmount();
   });
 
-  it("shows suggestions and fills input on 1/2/3", async () => {
+  it("shows suggestions and sends directly on 1/2/3", async () => {
     const runner = makeRunner();
     const { lastFrame, stdin, unmount } = render(
       <App runner={runner} agentName="Employee" connectionLabel="test" />,
@@ -195,6 +196,8 @@ describe("TUI App", () => {
     stdin.write("2");
     await tick();
     expect(lastFrame() ?? "").toContain("Second next");
+    expect(runner.calls).toHaveLength(2);
+    expect(runner.calls[1].mission).toBe("Second next");
     unmount();
   });
 
