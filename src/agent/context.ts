@@ -156,11 +156,13 @@ export function buildContextMessages(
 
   // Add recent turns as conversation history
   for (const turn of turnsToRender) {
-    // The turn's input (if any) as a user message
-    if (turn.input) {
+    // Only real operator messages replay as instructions. System/wakeup
+    // inputs are stale directives ("reply with no tool call", "next task:
+    // ...") that must never leak into the current turn.
+    if (turn.input && turn.inputSource === "inbox") {
       messages.push({
         role: "user",
-        content: `[${turn.inputSource || "system"}] ${turn.input}`,
+        content: turn.input,
       });
     }
 
