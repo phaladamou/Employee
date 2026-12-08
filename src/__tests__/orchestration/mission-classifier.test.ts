@@ -75,6 +75,11 @@ describe("classifyInput", () => {
 });
 
 describe("isSmallTalk", () => {
+  it("ignores inbox framing when counting", () => {
+    expect(isSmallTalk("[Message from operator]: bonjour")).toBe(true);
+    expect(isSmallTalk("[Message from operator]: salut, quelle heure est-il ?")).toBe(false);
+  });
+
   it("detects greetings, thanks and farewells", () => {
     expect(isSmallTalk("bonjour")).toBe(true);
     expect(isSmallTalk("Salut, comment vas-tu ?")).toBe(true);
@@ -94,5 +99,11 @@ describe("isSmallTalk", () => {
   it("rejects plain statements", () => {
     expect(isSmallTalk("the sky is blue")).toBe(false);
     expect(isSmallTalk("history of Rome")).toBe(false);
+  });
+
+  it("sends greetings with substance to the agent", () => {
+    expect(isSmallTalk("salut, quelle heure est-il ?")).toBe(false);
+    expect(isSmallTalk("hello, what do you know about X?")).toBe(false);
+    expect(isSmallTalk("merci, dis-m'en plus")).toBe(false);
   });
 });

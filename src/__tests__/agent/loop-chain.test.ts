@@ -132,6 +132,47 @@ describe("runAgentLoop chaining", () => {
     }
   });
 
+  it("completes immediately when the agent answers without tools", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      let execCalls = 0;
+      const localStub = {
+        exec: async () => {
+          execCalls += 1;
+          return { stdout: "x", stderr: "", exitCode: 0 };
+        },
+      };
+      const inference = scriptedInference([
+        textTurn("It is blue, obviously."),
+        textTurn("1. A\n2. B\n3. C"), // suggestions call
+      ]);
+      db.insertInboxMessage({
+        id: "m4",
+        from: "tester",
+        to: "Employee",
+        content: "the sky is blue",
+        signedAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
+      });
+      const events: AgentLoopEvent[] = [];
+      await runAgentLoop({
+        identity: { name: "Employee", address: "local", creatorAddress: "local", sandboxId: "test", apiKey: "", createdAt: new Date().toISOString() },
+        config: { name: "Employee", genesisPrompt: "x", dbPath: ":memory:" } as never,
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => events.push(e),
+      });
+      expect(execCalls).toBe(0);
+      expect(events.some((e) => e.type === "mission-completed")).toBe(true);
+      const msg = events.find((e) => e.type === "message");
+      expect(msg?.type === "message" ? msg.text : "").toContain("It is blue");
+    } finally {
+      db.close();
+    }
+  });
+
   it("never completes when tools keep failing", async () => {
     const db = createDatabase(tempDbPath());
     try {

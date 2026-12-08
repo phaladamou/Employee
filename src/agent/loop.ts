@@ -13,7 +13,7 @@ import { createLogger } from "../observability/logger.js";
 import { MissionControl } from "../orchestration/mission-control.js";
 import { createObservation, formatObservation } from "../orchestration/observation.js";
 import { evaluateProgress } from "../orchestration/progress-evaluator.js";
-import { classifyInput, isSmallTalk } from "../orchestration/mission-classifier.js";
+import { isSmallTalk } from "../orchestration/mission-classifier.js";
 import { truncateText } from "./truncate.js";
 import type { Goal } from "../orchestration/task-graph.js";
 import { WorkingMemoryManager } from "../memory/working.js";
@@ -63,6 +63,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let missionText = "";
   let lastReply = "";
   let postPlanTools = 0;
+  let toolsUsed = 0;
   const closeMissionWithSummary = async (): Promise<void> => {
     const closing = await generateClosingSummary(inference, missionText, lastResults.slice(-5));
     missionControl.completeMission();
@@ -98,8 +99,10 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
 
   if (initialMessages.length > 0) {
     const formatted = initialMessages.map((m) => "[Message from " + m.fromAddress + "]: " + m.content).join("\n\n");
-    const inputType = classifyInput(formatted);
-    if (inputType === "mission") {
+    // Only pure smalltalk gets the fast direct reply. Everything else goes
+    // to the agent, which decides for itself whether tools are needed.
+    const isMission = !isSmallTalk(formatted);
+    if (isMission) {
       log(config, "[MISSION] Input classified as mission");
       const goal: Goal = { id: ulid(), title: cleanMissionText(formatted).substring(0, 100), description: formatted, status: "active", strategy: null, rootTasks: [], createdAt: new Date().toISOString(), deadline: null };
       await missionControl.startMission(goal);
@@ -190,6 +193,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       const turn: AgentTurn = { id: ulid(), timestamp: new Date().toISOString(), state: db.getAgentState(), input: currentInput?.content, inputSource: currentInput?.source as any, thinking: thinking, toolCalls: [], tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, costCents: 0 };
 
       if (toolCalls.length > 0) {
+        toolsUsed += 1;
         const call = toolCalls[0];
         const toolName = call.function?.name || call.name || "unknown";
         let callArgs: Record<string, unknown> = {};
@@ -265,8 +269,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
             pendingInput = { content: "Are all tasks completed?" + feedback, source: "system" };
           }
         }
-      } else if (plan && isPlanComplete(plan)) {
-        // Text-only turn on a finished plan: genuine completion with a real answer.
+      } else if (plan && (isPlanComplete(plan) || toolsUsed === 0)) {
+        // Text-only turn: the agent answered directly. Complete when the plan
+        // is done, or when it chose no tools at all (direct answer).
         missionControl.completeMission();
         log(config, "[MISSION] Mission completed after observation and verification");
         missionCompleted = true;
@@ -283,7 +288,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       db.runTransaction(() => { db.insertTurn(turn); });
       onTurnComplete?.(turn);
 
-      if (thinking) {
+      // Thinking shows only alongside tool calls; text-only turns already
+      // surface as answer bubbles (no duplicates in verbose mode).
+      if (thinking && toolCalls.length > 0) {
         log(config, "[THOUGHT] " + thinking.slice(0, 200));
         emit?.({ type: "thought", text: thinking.slice(0, 500) });
       }

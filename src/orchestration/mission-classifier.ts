@@ -142,10 +142,21 @@ export function classifyInput(content: string): "conversation" | "mission" {
   return hasActionIntent(content) ? "mission" : "conversation";
 }
 
-/** True for greetings / thanks / farewells / how-are-you with no action intent. */
+/**
+ * True ONLY for pure smalltalk: a greeting/thanks/farewell with nothing else.
+ * Anything substantial ("salut, quelle heure est-il ?") goes to the agent,
+ * which decides for itself whether tools are needed.
+ */
 export function isSmallTalk(content: string): boolean {
-  const n = ` ${norm(content)} `;
+  // Ignore inbox framing ("[Message from X]: ") when counting words.
+  const bare = content.replace(/^\[message from [^\]]+\]:\s*/i, "");
+  const n = ` ${norm(bare)} `;
   if (hasActionIntent(content)) return false;
-  if (/\bhi\b/.test(n) || /\bhey\b/.test(n)) return true;
-  return SMALLTALK_PATTERNS.some((p) => n.includes(` ${p} `));
+  const hasGreeting = /\bhi\b/.test(n) || /\bhey\b/.test(n) || SMALLTALK_PATTERNS.some((p) => n.includes(` ${p} `));
+  if (!hasGreeting) return false;
+  let rest = n;
+  for (const p of SMALLTALK_PATTERNS) rest = rest.split(` ${p} `).join(" ");
+  rest = rest.replace(/\bhi\b|\bhey\b/g, " ").replace(/[^a-z\s]/g, " ");
+  const words = rest.split(/\s+/).filter((w) => w !== "");
+  return words.length <= 2;
 }
