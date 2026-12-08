@@ -28,4 +28,11 @@ if (!apiKey) {
   process.stderr.write("Warning: EMPLOYEE_API_KEY is not set — missions will fail at inference.\n");
 }
 
-render(<App runner={runner} agentName={agentName} connectionLabel={`${model} @ ${baseUrl}`} />);
+render(
+  <App
+    runner={runner}
+    agentName={agentName}
+    connectionLabel={`${model} @ ${baseUrl}`}
+    debugKeys={process.env.EMPLOYEE_TUI_DEBUG === "1"}
+  />,
+);

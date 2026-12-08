@@ -14,6 +14,7 @@ interface AppProps {
   runner: TuiRunner;
   agentName: string;
   connectionLabel: string;
+  debugKeys?: boolean;
 }
 
 const MAX_BLOCKS = 150;
@@ -145,7 +146,7 @@ function LineView({ line, verbose, agentName }: { line: ChatLine; verbose: boole
   }
 }
 
-export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX.Element {
+export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps): React.JSX.Element {
   const { exit } = useApp();
   const [blocks, setBlocks] = useState<Block[]>(() => [
     { type: "line", line: welcomeLine(agentName) },
@@ -286,6 +287,14 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
   );
 
   useInput((inputKey, key) => {
+    if (debugKeys) {
+      appendLines([
+        makeLine(
+          "info",
+          `KEY input=${JSON.stringify(inputKey)} return=${key.return} up=${key.upArrow} down=${key.downArrow} ctrl=${key.ctrl} | running=${running} menu=${menuOpen} sug=${suggestions.length} inputLen=${input.length} sel=${selSugg}`,
+        ),
+      ]);
+    }
     const isF2 = inputKey === "OQ" || inputKey === "\u001bOQ" || inputKey === "\u001b[12~";
     if ((key.ctrl && inputKey === "o") || isF2) {
       setMenuOpen((open) => !open);
