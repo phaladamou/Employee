@@ -11,6 +11,21 @@ export interface OpenAICompatibleConfig {
   readonly apiKey: string;
   readonly baseUrl: string;
   readonly defaultModel: string;
+  /** Per-request timeout in ms (default 90s). Hanging calls fail loudly. */
+  readonly requestTimeoutMs?: number;
+}
+
+export const DEFAULT_REQUEST_TIMEOUT_MS = 90_000;
+
+function timeoutSignal(ms: number): AbortSignal {
+  return AbortSignal.timeout(ms);
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err as { name?: string })?.name === "TimeoutError" ||
+    (err as { name?: string })?.name === "AbortError"
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -62,6 +77,7 @@ export function createOpenAICompatibleInference(
 ): InferenceClient {
   const { apiKey, baseUrl, defaultModel } = config;
   const endpoint = baseUrl.replace(/\/$/, "") + "/chat/completions";
+  const timeoutMs = config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 
   return {
     async chat(
@@ -69,18 +85,27 @@ export function createOpenAICompatibleInference(
       options?: ChatOptions,
     ): Promise<InferenceResponse> {
       const { model, ...rest } = options ?? {};
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer " + apiKey,
-        },
-        body: JSON.stringify({
-          model: model || defaultModel,
-          messages,
-          ...rest,
-        }),
-      });
+      let response: Response;
+      try {
+        response = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + apiKey,
+          },
+          body: JSON.stringify({
+            model: model || defaultModel,
+            messages,
+            ...rest,
+          }),
+          signal: timeoutSignal(timeoutMs),
+        });
+      } catch (err) {
+        if (isAbortError(err)) {
+          throw new Error(`Inference request timed out after ${timeoutMs}ms.`);
+        }
+        throw err;
+      }
 
       const data: unknown = await response.json();
       const root: Record<string, unknown> = isRecord(data) ? data : {};
@@ -117,19 +142,28 @@ export function createOpenAICompatibleInference(
       onContent: (delta: string) => void,
     ): Promise<InferenceResponse> {
       const { model, ...rest } = options ?? {};
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer " + apiKey,
-        },
-        body: JSON.stringify({
-          model: model || defaultModel,
-          messages,
-          ...rest,
-          stream: true,
-        }),
-      });
+      let response: Response;
+      try {
+        response = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + apiKey,
+          },
+          body: JSON.stringify({
+            model: model || defaultModel,
+            messages,
+            ...rest,
+            stream: true,
+          }),
+          signal: timeoutSignal(timeoutMs),
+        });
+      } catch (err) {
+        if (isAbortError(err)) {
+          throw new Error(`Inference request timed out after ${timeoutMs}ms.`);
+        }
+        throw err;
+      }
       if (!response.ok || !response.body) {
         throw new Error(`Inference stream failed: HTTP ${response.status}`);
       }
@@ -137,22 +171,29 @@ export function createOpenAICompatibleInference(
       const decoder = new TextDecoder();
       const acc = createAccumulator();
       let buffer = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const { payloads, rest: tail } = extractSsePayloads(buffer);
-        buffer = tail;
-        for (const payload of payloads) {
-          let json: unknown;
-          try {
-            json = JSON.parse(payload);
-          } catch {
-            continue;
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const { payloads, rest: tail } = extractSsePayloads(buffer);
+          buffer = tail;
+          for (const payload of payloads) {
+            let json: unknown;
+            try {
+              json = JSON.parse(payload);
+            } catch {
+              continue;
+            }
+            const delta = applyStreamJson(acc, json);
+            if (delta !== "") onContent(delta);
           }
-          const delta = applyStreamJson(acc, json);
-          if (delta !== "") onContent(delta);
         }
+      } catch (err) {
+        if (isAbortError(err)) {
+          throw new Error(`Inference stream stalled: timed out after ${timeoutMs}ms.`);
+        }
+        throw err;
       }
       const calls: InferenceToolCall[] = acc.toolCalls
         .filter((c) => c.name !== "")
