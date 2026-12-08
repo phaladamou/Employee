@@ -661,6 +661,9 @@ export interface SandboxInfo {
   id: string;
   name: string;
   status: string;
+  vcpu?: number;
+  memoryMb?: number;
+  region?: string;
 }
 
 export interface DomainSearchResult {

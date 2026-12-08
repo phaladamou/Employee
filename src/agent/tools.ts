@@ -1285,8 +1285,19 @@ Model: ${ctx.inference.getDefaultModel()}
           return `Already registered! Agent ID: ${existingEntry.agentId}. Use update_agent_card tool to update your agent URI instead of creating a new registration.`;
         }
 
+        // On-chain preflight (read-only, no signer needed): avoid duplicates.
+        const { registerAgent, onChainAgentCount, isEvmAddress } = await import(
+          "../registry/erc8004.js"
+        );
+        const networkName = (args.network as string) || "mainnet";
+        const walletAccount = ctx.identity.account as string;
+        if (networkName === "mainnet" && isEvmAddress(walletAccount)) {
+          const owned = await onChainAgentCount(walletAccount, ctx.config.rpcUrl);
+          if (owned > 0) {
+            return `Already registered on-chain! This wallet owns ${owned} agent(s) in the ERC-8004 Identity Registry. Use update_agent_card to update your agent URI instead of creating a new registration.`;
+          }
+        }
         // Phase 3.2: registerAgent now includes preflight gas check
-        const { registerAgent } = await import("../registry/erc8004.js");
         try {
           const entry = await registerAgent(
             ctx.identity.account,
