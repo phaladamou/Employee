@@ -1530,9 +1530,10 @@ Model: ${ctx.inference.getDefaultModel()}
           // Registry not initialized yet, fall back to API
         }
         const models = await ctx.local.listModels();
-        const lines = models.map(
-          (m) =>
-            `${m.id} (${m.provider}) — $${m.pricing.inputPerMillion}/$${m.pricing.outputPerMillion} per 1M tokens (in/out)`,
+        const lines = models.map((m) =>
+          m.pricing
+            ? `${m.id} (${m.provider}) — $${m.pricing.inputPerMillion}/$${m.pricing.outputPerMillion} per 1M tokens (in/out)`
+            : `${m.id} (${m.provider}) — pricing n/a (live provider list)`,
         );
         return `Available models:\n${lines.join("\n")}`;
       },

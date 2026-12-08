@@ -16,6 +16,7 @@ import { loadConfig, resolvePath } from "./config.js";
 import { createDatabase } from "./state/database.js";
 
 import { createInferenceClient } from "./local/deepseek.js";
+import { createlocalClient } from "./local/local-client.js";
 
 import {
   loadHeartbeatConfig,
@@ -220,8 +221,14 @@ async function run(): Promise<void> {
   // Main Run Loop
   while (true) {
     try {
+      // Same provider endpoints as the inference client above (DeepSeek default).
+      const local = createlocalClient({
+        inferenceBaseUrl: "https://api.deepseek.com/v1",
+        inferenceApiKey: apiKey,
+        inferenceProvider: "deepseek",
+      });
       await runAgentLoop({
-        local: null as any,
+        local,
         identity,
         config,
         db,

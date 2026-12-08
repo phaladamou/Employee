@@ -63,10 +63,29 @@ export function createlocalClient(config: any) {
       );
     },
 
-    async listModels(): Promise<Array<{ id: string; provider: string; pricing: { inputPerMillion: number; outputPerMillion: number } }>> {
-      throw new Error(
-        "listModels needs the local model catalog backend, which is not configured in this runtime.",
-      );
+    async listModels(): Promise<Array<{ id: string; provider: string; pricing?: { inputPerMillion: number; outputPerMillion: number } }>> {
+      const baseUrl = typeof config?.inferenceBaseUrl === "string" ? config.inferenceBaseUrl.replace(/\/$/, "") : "";
+      const apiKey = typeof config?.inferenceApiKey === "string" ? config.inferenceApiKey : "";
+      if (baseUrl === "" || apiKey === "") {
+        throw new Error(
+          "listModels needs inferenceBaseUrl and inferenceApiKey in the local client config.",
+        );
+      }
+      const provider = typeof config?.inferenceProvider === "string" ? config.inferenceProvider : "custom";
+      const res = await fetch(baseUrl + "/models", {
+        headers: { Authorization: "Bearer " + apiKey },
+      });
+      if (!res.ok) {
+        throw new Error(`listModels: provider returned HTTP ${res.status}.`);
+      }
+      const body = (await res.json()) as { data?: Array<{ id?: string }> };
+      if (!Array.isArray(body.data)) {
+        throw new Error("listModels: unexpected provider response (no data array).");
+      }
+      return body.data
+        .map((m) => (typeof m?.id === "string" ? m.id : ""))
+        .filter((id) => id !== "")
+        .map((id) => ({ id, provider }));
     },
 
     async createSandbox(opts: { name: string; vcpu?: number; memoryMb?: number; diskGb?: number }): Promise<{ id: string; name: string; status: string }> {

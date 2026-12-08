@@ -725,7 +725,8 @@ export interface PortInfo {
 export interface ModelInfo {
   id: string;
   provider: string;
-  pricing: { inputPerMillion: number; outputPerMillion: number };
+  // Absent for live provider listings: /models endpoints do not report pricing.
+  pricing?: { inputPerMillion: number; outputPerMillion: number };
 }
 
 export type InputSource = "heartbeat" | "creator" | "agent" | "system" | "wakeup";
