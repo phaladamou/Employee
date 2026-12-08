@@ -40,7 +40,40 @@ const MISSION_WORDS = [
   "resume",
   "summarize",
   "summary",
+  "verifier",
+  "verifie",
+  "verify",
+  "check",
+  "executer",
+  "execute",
+  "lancer",
+  "lance",
+  "afficher",
+  "affiche",
+  "donne",
+  "donner",
+  "run",
+  "faire",
+  "fais",
+  "faites",
+  "font",
 ];
+
+/**
+ * Question patterns that must never route to missions even though they
+ * contain action verbs ("que fais-tu ?" asks, it does not order).
+ */
+const ANTI_PATTERNS: RegExp[] = [
+  /\bque\b[\w\s]{0,12}\bfais\b/,
+  /what are you doing/,
+  /what do you do/,
+];
+
+function stripAntiPatterns(normalized: string): string {
+  let out = normalized;
+  for (const re of ANTI_PATTERNS) out = out.replace(re, " ");
+  return out;
+}
 
 const MISSION_RE = new RegExp(`\\b(?:${MISSION_WORDS.join("|")})\\b`);
 
@@ -75,7 +108,7 @@ const SMALLTALK_PATTERNS = [
 
 /** True when the input carries an action intent (mission), regardless of smalltalk. */
 export function hasActionIntent(content: string): boolean {
-  return MISSION_RE.test(norm(content));
+  return MISSION_RE.test(stripAntiPatterns(norm(content)));
 }
 
 export function classifyInput(content: string): "conversation" | "mission" {

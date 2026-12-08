@@ -36,6 +36,21 @@ describe("classifyInput", () => {
     expect(classifyInput("Crée un fichier")).toBe("mission");
     expect(classifyInput("Résume le projet")).toBe("mission");
   });
+
+  it("routes verification and execution verbs as missions", () => {
+    expect(classifyInput("Demande-moi de vérifier l'état du système")).toBe("mission");
+    expect(classifyInput("Exécute system_synopsis")).toBe("mission");
+    expect(classifyInput("Fais un git_log pour voir")).toBe("mission");
+    expect(classifyInput("Lance les tests")).toBe("mission");
+    expect(classifyInput("Affiche le README")).toBe("mission");
+    expect(classifyInput("Run the test suite")).toBe("mission");
+  });
+
+  it("never routes self-questions as missions", () => {
+    expect(classifyInput("que fais-tu ?")).toBe("conversation");
+    expect(classifyInput("Qu'est-ce que tu fais en ce moment ?")).toBe("conversation");
+    expect(classifyInput("what are you doing?")).toBe("conversation");
+  });
 });
 
 describe("isSmallTalk", () => {

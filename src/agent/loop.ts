@@ -93,7 +93,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       const directive =
         flavor === "smalltalk"
           ? "\n\n(Reply briefly in the same language as the user. Plain text, no tools.)"
-          : "\n\n(Answer directly in the same language as the user. No tools are available; if an action is needed, say what to ask for.)";
+          : "\n\n(Answer directly in the same language as the user. You cannot call tools in THIS reply, but tools exist in mission mode: if the user wants an action performed, tell them the exact mission sentence to ask for.)";
       const replySystem = buildSystemPrompt({ identity, config, state: db.getAgentState(), db, tools: [], skills, isFirstRun: false });
       const replyMessages = buildContextMessages(replySystem, [], { content: formatted + directive, source: "inbox" });
       try {
