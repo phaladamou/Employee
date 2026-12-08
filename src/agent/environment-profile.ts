@@ -31,6 +31,14 @@ export function detectEnvironment(): EnvironmentProfile {
   const capabilities = ["filesystem", "process execution", "command execution"];
   const unavailable: string[] = [];
 
+  // Web research is a real capability when keyed; otherwise say exactly
+  // what is missing so the agent asks for it instead of assuming no network.
+  if (process.env.TAVILY_API_KEY) {
+    capabilities.push("web search (web_search tool)");
+  } else {
+    unavailable.push("web search (set TAVILY_API_KEY to enable)");
+  }
+
   if (platform !== "win32") {
     unavailable.push("Windows commands (dir, find)");
   } else {
