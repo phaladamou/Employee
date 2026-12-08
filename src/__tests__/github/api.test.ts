@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   commentOnIssue,
   createIssue,
+  diagnose403,
   formatIssues,
   listIssues,
   readRepoFile,
@@ -78,5 +79,51 @@ describe("github api", () => {
   it("maps HTTP errors to clear messages", async () => {
     mockJson({ message: "bad" }, 404);
     await expect(listIssues("o", "nope")).rejects.toThrow("not found");
+  });
+
+  function mockRoutes(routes: Record<string, { status: number; body: unknown }>): void {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const path = String(url).replace("https://api.github.com", "");
+        const hit = Object.entries(routes).find(([prefix]) => path === prefix || path.startsWith(prefix + "?"));
+        const status = hit ? hit[1].status : 404;
+        const body = hit ? hit[1].body : {};
+        return { ok: status >= 200 && status < 300, status, json: async () => body };
+      }),
+    );
+  }
+
+  it("diagnoses wrong-identity 403 with the fix", async () => {
+    mockRoutes({
+      "/user": { status: 200, body: { login: "peretsanointing-lang" } },
+      "/repos/o/r": { status: 200, body: { permissions: { push: false, admin: false, pull: true } } },
+      "/rate_limit": { status: 200, body: { resources: { core: { remaining: 4990, reset: 1796727711 } } } },
+    });
+    const msg = await diagnose403("o", "r");
+    expect(msg).toContain("peretsanointing-lang");
+    expect(msg).toContain("no write access");
+    expect(msg).toContain("GITHUB_TOKEN");
+  });
+
+  it("diagnoses exhausted rate limit with reset time", async () => {
+    mockRoutes({
+      "/user": { status: 200, body: { login: "someone" } },
+      "/repos/o/r": { status: 200, body: { permissions: { push: true } } },
+      "/rate_limit": { status: 200, body: { resources: { core: { remaining: 0, reset: 1796727711 } } } },
+    });
+    const msg = await diagnose403("o", "r");
+    expect(msg).toContain("rate limit exhausted");
+    expect(msg).toContain("resets at");
+  });
+
+  it("diagnoses unreadable repos", async () => {
+    mockRoutes({
+      "/user": { status: 200, body: { login: "someone" } },
+      "/repos/o/r": { status: 404, body: {} },
+      "/rate_limit": { status: 200, body: { resources: { core: { remaining: 50 } } } },
+    });
+    const msg = await diagnose403("o", "r");
+    expect(msg).toContain("cannot even read");
   });
 });

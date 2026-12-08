@@ -50,7 +50,11 @@ export function apiToken(): string {
   return process.env.GITHUB_TOKEN || "";
 }
 
-async function gh<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+async function gh<T>(
+  path: string,
+  init?: { method?: string; body?: unknown },
+  ctx?: { owner: string; repo: string },
+): Promise<T> {
   const headers: Record<string, string> = {
     Accept: "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
@@ -77,6 +81,7 @@ async function gh<T>(path: string, init?: { method?: string; body?: unknown }): 
     throw new Error("GitHub rejected the credentials: check GITHUB_TOKEN.");
   }
   if (response.status === 403) {
+    if (ctx) throw new Error(await diagnose403(ctx.owner, ctx.repo));
     throw new Error("GitHub refused (403): rate limit or missing permission.");
   }
   if (response.status === 404) {
@@ -86,6 +91,53 @@ async function gh<T>(path: string, init?: { method?: string; body?: unknown }): 
     throw new Error(`GitHub request failed: HTTP ${response.status}.`);
   }
   return (await response.json()) as T;
+}
+
+/**
+ * Self-diagnosis for 403s: identify the token owner, its permissions on the
+ * repo, and the rate-limit state, then tell the operator exactly what to fix.
+ * Every probe is best-effort; unknown parts are reported as unknown.
+ */
+export async function diagnose403(owner: string, repo: string): Promise<string> {
+  let who = "unknown user";
+  try {
+    const me: unknown = await gh("/user");
+    if (isRecord(me) && asString(me["login"]) !== "") who = asString(me["login"]);
+  } catch {
+    // ignore: who stays unknown
+  }
+  let perms: Record<string, unknown> | null = null;
+  try {
+    const r: unknown = await gh(`/repos/${owner}/${repo}`);
+    if (isRecord(r) && isRecord(r["permissions"])) perms = r["permissions"];
+  } catch {
+    // ignore: perms stays null
+  }
+  let remaining = -1;
+  let resetAt = "";
+  try {
+    const l: unknown = await gh("/rate_limit");
+    if (isRecord(l) && isRecord(l["resources"]) && isRecord(l["resources"]["core"])) {
+      const core = l["resources"]["core"];
+      if (typeof core["remaining"] === "number") remaining = core["remaining"];
+      if (typeof core["reset"] === "number") resetAt = new Date(core["reset"] * 1000).toISOString();
+    }
+  } catch {
+    // ignore: rate state stays unknown
+  }
+  if (remaining === 0) {
+    return `GitHub refused (403): rate limit exhausted for ${who}${resetAt !== "" ? `, resets at ${resetAt}` : ""}. Wait for the reset, then retry.`;
+  }
+  if (perms && perms["push"] !== true && perms["admin"] !== true) {
+    return (
+      `GitHub refused (403): authenticated as ${who}, who has no write access to ${owner}/${repo}. ` +
+      `Fix: set GITHUB_TOKEN to a token from an account with write access (classic 'repo' scope or fine-grained contents/issues write).`
+    );
+  }
+  if (!perms) {
+    return `GitHub refused (403): authenticated as ${who}, who cannot even read ${owner}/${repo}. Fix: use a token with access to that repository.`;
+  }
+  return `GitHub refused (403) for ${who} despite write access: likely branch protection, SSO enforcement, or an organization rule. Check the repository settings.`;
 }
 
 function toIssue(e: unknown): GitHubIssue | null {
@@ -117,7 +169,7 @@ function toPull(e: unknown): GitHubPull | null {
 }
 
 export async function listIssues(owner: string, repo: string, state = "open"): Promise<GitHubIssue[]> {
-  const data: unknown = await gh(`/repos/${owner}/${repo}/issues?state=${state}&per_page=20`);
+  const data: unknown = await gh(`/repos/${owner}/${repo}/issues?state=${state}&per_page=20`, undefined, { owner, repo });
   if (!Array.isArray(data)) return [];
   // The issues endpoint also returns pull requests: keep real issues only.
   return data.filter((e) => !isRecord(e) || e["pull_request"] === undefined).flatMap((e) => {
@@ -127,9 +179,9 @@ export async function listIssues(owner: string, repo: string, state = "open"): P
 }
 
 export async function readIssue(owner: string, repo: string, num: number): Promise<{ issue: GitHubIssue | null; comments: GitHubComment[] }> {
-  const data: unknown = await gh(`/repos/${owner}/${repo}/issues/${num}`);
+  const data: unknown = await gh(`/repos/${owner}/${repo}/issues/${num}`, undefined, { owner, repo });
   const issue = toIssue(data);
-  const raw: unknown = await gh(`/repos/${owner}/${repo}/issues/${num}/comments?per_page=20`);
+  const raw: unknown = await gh(`/repos/${owner}/${repo}/issues/${num}/comments?per_page=20`, undefined, { owner, repo });
   const comments: GitHubComment[] = [];
   if (Array.isArray(raw)) {
     for (const e of raw) {
@@ -146,7 +198,7 @@ export async function readIssue(owner: string, repo: string, num: number): Promi
 
 export async function createIssue(owner: string, repo: string, title: string, body: string): Promise<GitHubIssue> {
   requireToken();
-  const data: unknown = await gh(`/repos/${owner}/${repo}/issues`, { method: "POST", body: { title, body } });
+  const data: unknown = await gh(`/repos/${owner}/${repo}/issues`, { method: "POST", body: { title, body } }, { owner, repo });
   const issue = toIssue(data);
   if (!issue) throw new Error("GitHub returned an unexpected issue payload.");
   return issue;
@@ -154,11 +206,11 @@ export async function createIssue(owner: string, repo: string, title: string, bo
 
 export async function commentOnIssue(owner: string, repo: string, num: number, body: string): Promise<void> {
   requireToken();
-  await gh(`/repos/${owner}/${repo}/issues/${num}/comments`, { method: "POST", body: { body } });
+  await gh(`/repos/${owner}/${repo}/issues/${num}/comments`, { method: "POST", body: { body } }, { owner, repo });
 }
 
 export async function listPulls(owner: string, repo: string, state = "open"): Promise<GitHubPull[]> {
-  const data: unknown = await gh(`/repos/${owner}/${repo}/pulls?state=${state}&per_page=20`);
+  const data: unknown = await gh(`/repos/${owner}/${repo}/pulls?state=${state}&per_page=20`, undefined, { owner, repo });
   if (!Array.isArray(data)) return [];
   return data.flatMap((e) => {
     const pr = toPull(e);
@@ -167,7 +219,7 @@ export async function listPulls(owner: string, repo: string, state = "open"): Pr
 }
 
 export async function readPull(owner: string, repo: string, num: number): Promise<GitHubPull | null> {
-  const data: unknown = await gh(`/repos/${owner}/${repo}/pulls/${num}`);
+  const data: unknown = await gh(`/repos/${owner}/${repo}/pulls/${num}`, undefined, { owner, repo });
   return toPull(data);
 }
 
@@ -183,7 +235,7 @@ export async function createPull(
   const data: unknown = await gh(`/repos/${owner}/${repo}/pulls`, {
     method: "POST",
     body: { title, head, base, body },
-  });
+  }, { owner, repo });
   const pr = toPull(data);
   if (!pr) throw new Error("GitHub returned an unexpected pull payload.");
   return pr;
@@ -191,7 +243,7 @@ export async function createPull(
 
 export async function mergePull(owner: string, repo: string, num: number): Promise<{ merged: boolean; message: string }> {
   requireToken();
-  const data: unknown = await gh(`/repos/${owner}/${repo}/pulls/${num}/merge`, { method: "PUT", body: {} });
+  const data: unknown = await gh(`/repos/${owner}/${repo}/pulls/${num}/merge`, { method: "PUT", body: {} }, { owner, repo });
   if (!isRecord(data)) throw new Error("GitHub returned an unexpected merge payload.");
   return { merged: data["merged"] === true, message: asString(data["message"]) };
 }
@@ -200,6 +252,8 @@ export async function readRepoFile(owner: string, repo: string, filePath: string
   const clean = filePath.replace(/^\/+/, "");
   const data: unknown = await gh(
     `/repos/${owner}/${repo}/contents/${clean.split("/").map(encodeURIComponent).join("/")}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`,
+    undefined,
+    { owner, repo },
   );
   if (!isRecord(data) || typeof data["content"] !== "string") return null;
   const content = Buffer.from(data["content"].replace(/\n/g, ""), "base64").toString("utf8");
