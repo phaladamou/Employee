@@ -1,4 +1,4 @@
-import { execSync } from "child_process";
+import { exec } from "child_process";
 import fs from "fs";
 import path from "path";
 
@@ -15,20 +15,26 @@ export function createlocalClient(config: any) {
     async registerEmployee(...args: any[]): Promise<any> { return null; },
     
     async exec(command: string, timeoutMs?: number): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-      try {
-        const shell = detectShell(command);
-        const stdout = execSync(command, { 
-          timeout: timeoutMs || 10000,
-          encoding: 'utf-8',
-          shell: shell,
+      // Async child_process.exec (never execSync): a slow command must not
+      // freeze the event loop and the whole TUI while it runs.
+      const shell = detectShell(command);
+      const timeout = timeoutMs || 10000;
+      return await new Promise((resolve) => {
+        exec(command, { timeout, encoding: "utf-8", shell }, (err: any, stdout: string, stderr: string) => {
+          if (!err) {
+            resolve({ stdout: stdout || "", stderr: stderr || "", exitCode: 0 });
+            return;
+          }
+          // Preserve the child output: callers (git, npm, ...) match on it.
+          const out = typeof stdout === "string" ? stdout : (typeof err.stdout === "string" ? err.stdout : "");
+          const errText = typeof stderr === "string" && stderr !== "" ? stderr : (typeof err.stderr === "string" && err.stderr !== "" ? err.stderr : err.message);
+          if (err.killed) {
+            resolve({ stdout: out, stderr: `Timed out after ${timeout}ms: ${errText}`.trim(), exitCode: 124 });
+            return;
+          }
+          resolve({ stdout: out, stderr: errText, exitCode: typeof err.code === "number" ? err.code : 1 });
         });
-        return { stdout, stderr: "", exitCode: 0 };
-      } catch (err: any) {
-        // Preserve the child output: callers (git, npm, ...) match on it.
-        const out = typeof err.stdout === "string" ? err.stdout : "";
-        const errOut = typeof err.stderr === "string" && err.stderr !== "" ? err.stderr : err.message;
-        return { stdout: out, stderr: errOut, exitCode: err.status || 1 };
-      }
+      });
     },
     
     async readFile(filePath: string): Promise<string> {
