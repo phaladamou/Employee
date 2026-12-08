@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react";
-import { Box, Text, useApp, useInput } from "ink";
+import { useCallback, useRef, useState } from "react";
+import { Box, Static, Text, useApp, useInput } from "ink";
 import TextInput from "ink-text-input";
 
 import type { AgentLoopEvent } from "../agent/loop-events.js";
@@ -107,7 +107,7 @@ function RichText({ text }: { text: string }): React.JSX.Element {
   );
 }
 
-function LineView({ line, verbose, agentName }: { line: ChatLine; verbose: boolean; agentName: string }): React.JSX.Element | null {
+function LineView({ line, agentName }: { line: ChatLine; agentName: string }): React.JSX.Element {
   switch (line.kind) {
     case "user":
       return (
@@ -124,8 +124,6 @@ function LineView({ line, verbose, agentName }: { line: ChatLine; verbose: boole
         </Text>
       );
     case "thought":
-      // Internal monologue: verbose mode only, dim italic.
-      if (!verbose) return null;
       return (
         <Text dimColor italic>
           <RichText text={line.text} />
@@ -146,32 +144,60 @@ function LineView({ line, verbose, agentName }: { line: ChatLine; verbose: boole
   }
 }
 
+function BlockView({ block, agentName }: { block: Block; agentName: string }): React.JSX.Element {
+  if (block.type === "step") {
+    return (
+      <Box>
+        <StepView step={block} />
+      </Box>
+    );
+  }
+  return (
+    <Box marginBottom={block.line.kind === "user" ? 1 : 0}>
+      <LineView line={block.line} agentName={agentName} />
+    </Box>
+  );
+}
+
 export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps): React.JSX.Element {
   const { exit } = useApp();
-  const [blocks, setBlocks] = useState<Block[]>(() => [
+  // Append-only history: printed once, never re-rendered.
+  const [staticBlocks, setStaticBlocks] = useState<Block[]>(() => [
     { type: "line", line: welcomeLine(agentName) },
   ]);
+  // The only live history element: the currently running step.
+  const [runningStep, setRunningStep] = useState<StepBlock | null>(null);
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
   const [agentState, setAgentState] = useState("idle");
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuIndex, setMenuIndex] = useState(0);
-  const [verbose, setVerbose] = useState(false);
+  const [verbose, setVerboseState] = useState(false);
+  // The event callback is captured at submit time: mirror verbose into a ref
+  // so mid-mission toggles still apply.
+  const verboseRef = useRef(false);
+  const setVerbose = useCallback((value: boolean | ((prev: boolean) => boolean)) => {
+    setVerboseState((prev) => {
+      const next = typeof value === "function" ? (value as (p: boolean) => boolean)(prev) : value;
+      verboseRef.current = next;
+      return next;
+    });
+  }, []);
   const [streaming, setStreaming] = useState("");
   const [selSugg, setSelSugg] = useState(0);
   const menuItems = [MENU_CLEAR, MENU_INFO, `${MENU_VERBOSE}: ${verbose ? "on" : "off"}`, MENU_QUIT];
 
-  const appendBlocks = useCallback((next: Block[]) => {
+  const appendStatic = useCallback((next: Block[]) => {
     if (next.length === 0) return;
-    setBlocks((prev) => [...prev, ...next].slice(-MAX_BLOCKS));
+    setStaticBlocks((prev) => [...prev, ...next].slice(-MAX_BLOCKS));
   }, []);
 
   const appendLines = useCallback(
     (next: ChatLine[]) => {
-      appendBlocks(next.map((line) => ({ type: "line" as const, line })));
+      appendStatic(next.map((line) => ({ type: "line" as const, line })));
     },
-    [appendBlocks],
+    [appendStatic],
   );
 
   const handleEvent = useCallback(
@@ -192,41 +218,43 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
       if (event.type === "message") {
         setStreaming("");
       }
+      if (event.type === "thought") {
+        // Verbose filters at append time: history stays append-only.
+        if (verboseRef.current) appendLines(eventToLines(event));
+        return;
+      }
       if (event.type === "tool") {
         blockCounter += 1;
-        appendBlocks([
-          {
-            type: "step",
-            id: `step-${blockCounter}`,
-            tool: event.name,
-            args: shortArgs(event.args),
-            status: "running",
-            output: "",
-            durationMs: 0,
-          },
-        ]);
+        setRunningStep({
+          type: "step",
+          id: `step-${blockCounter}`,
+          tool: event.name,
+          args: shortArgs(event.args),
+          status: "running",
+          output: "",
+          durationMs: 0,
+        });
         return;
       }
       if (event.type === "observation") {
-        // Collapse the matching running step into its one-line summary.
-        setBlocks((prev) => {
-          const idx = prev.map((b) => b.type).lastIndexOf("step");
-          if (idx === -1) return prev;
-          const target = prev[idx];
-          if (target.type !== "step" || target.status !== "running") return prev;
-          const updated: StepBlock = {
-            ...target,
-            status: event.success ? "ok" : "fail",
-            output: event.output,
-            durationMs: event.durationMs,
-          };
-          return [...prev.slice(0, idx), updated, ...prev.slice(idx + 1)];
+        // Fold the finished step into history as one summary line.
+        setRunningStep((current) => {
+          if (current) {
+            const done: StepBlock = {
+              ...current,
+              status: event.success ? "ok" : "fail",
+              output: event.output,
+              durationMs: event.durationMs,
+            };
+            appendStatic([done]);
+          }
+          return null;
         });
         return;
       }
       appendLines(eventToLines(event));
     },
-    [appendBlocks, appendLines],
+    [appendLines, appendStatic],
   );
 
   const submitText = useCallback(
@@ -273,7 +301,8 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
       setMenuOpen(false);
       setMenuIndex(0);
       if (item === MENU_CLEAR) {
-        setBlocks([{ type: "line", line: welcomeLine(agentName) }]);
+        setStaticBlocks([{ type: "line", line: welcomeLine(agentName) }]);
+        setRunningStep(null);
         setSuggestions([]);
       } else if (item === MENU_INFO) {
         appendLines([makeLine("info", `Connected: ${connectionLabel}`)]);
@@ -338,17 +367,10 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
       </Box>
 
       <Box flexDirection="column" flexGrow={1} paddingX={1} paddingY={1}>
-        {blocks.map((block) =>
-          block.type === "step" ? (
-            <Box key={block.id}>
-              <StepView step={block} />
-            </Box>
-          ) : (
-            <Box key={block.line.id} marginBottom={block.line.kind === "user" ? 1 : 0}>
-              <LineView line={block.line} verbose={verbose} agentName={agentName} />
-            </Box>
-          ),
-        )}
+        <Static items={staticBlocks}>
+          {(block) => <BlockView key={block.type === "step" ? block.id : block.line.id} block={block} agentName={agentName} />}
+        </Static>
+        {runningStep && <StepView step={runningStep} />}
         {streaming !== "" && (
           <Box>
             <Text>

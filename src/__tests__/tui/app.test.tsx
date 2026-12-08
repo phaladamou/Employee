@@ -54,7 +54,7 @@ describe("TUI App", () => {
     unmount();
   });
 
-  it("hides thoughts by default and reveals them with Ctrl+V", async () => {
+  it("hides thoughts unless verbose is on when they arrive", async () => {
     const runner = makeRunner();
     const { lastFrame, stdin, unmount } = render(
       <App runner={runner} agentName="Employee" connectionLabel="test" />,
@@ -63,15 +63,15 @@ describe("TUI App", () => {
     await tick();
     stdin.write("\r");
     await tick();
-    runner.calls[0].onEvent({ type: "thought", text: "secret internal monologue" });
+    runner.calls[0].onEvent({ type: "thought", text: "muted monologue" });
     await tick();
-    expect(lastFrame() ?? "").not.toContain("secret internal monologue");
-    stdin.write("\x16"); // Ctrl+V
+    expect(lastFrame() ?? "").not.toContain("muted monologue");
+    stdin.write("\x16"); // Ctrl+V: history stays append-only, past stays muted
     await tick();
-    expect(lastFrame() ?? "").toContain("secret internal monologue");
-    stdin.write("\x16");
+    expect(lastFrame() ?? "").not.toContain("muted monologue");
+    runner.calls[0].onEvent({ type: "thought", text: "visible monologue" });
     await tick();
-    expect(lastFrame() ?? "").not.toContain("secret internal monologue");
+    expect(lastFrame() ?? "").toContain("visible monologue");
     unmount();
   });
 
