@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="400" viewBox="0 0 1200 400">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1020"/>
+      <stop offset="0.55" stop-color="#131a35"/>
+      <stop offset="1" stop-color="#1b1340"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#a78bfa"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="400" fill="url(#bg)"/>
+  <g fill="none" stroke="#38bdf8" stroke-opacity="0.14">
+    <circle cx="1020" cy="70" r="120"/>
+    <circle cx="1020" cy="70" r="80"/>
+    <circle cx="150" cy="340" r="140"/>
+    <circle cx="150" cy="340" r="95"/>
+  </g>
+  <rect x="90" y="148" width="64" height="6" rx="3" fill="url(#accent)"/>
+  <text x="90" y="235" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="84" font-weight="800" fill="#f1f5f9" letter-spacing="-2">Employee</text>
+  <text x="92" y="285" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="30" fill="#94a3b8">Build AI workers, not chatbots.</text>
+  <text x="92" y="330" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="20" fill="#38bdf8">mission &#8594; plan &#8594; act &#8594; observe &#8594; verify</text>
+</svg>

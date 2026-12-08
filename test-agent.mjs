@@ -1,3 +1,4 @@
+import "dotenv/config";
 import { createDatabase } from "./dist/state/database.js";
 import { resolvePath } from "./dist/config.js";
 import { runAgentLoop } from "./dist/agent/loop.js";
@@ -11,6 +12,11 @@ import path from "path";
 StructuredLogger.setSink(prettySink);
 
 const apiKey = process.env.DEEPSEEK_API_KEY;
+if (!apiKey) {
+  console.warn(
+    "No DEEPSEEK_API_KEY found (env or .env file): running without live inference."
+  );
+}
 const dbPath = path.join(os.homedir(), ".employee", "employee.db");
 const db = createDatabase(dbPath);
 const inference = createDeepSeekInference(apiKey);
@@ -32,7 +38,7 @@ await runAgentLoop({
   },
   config: {
     name: "Employee",
-    genesisPrompt: "Tu es un employé IA autonome.",
+    genesisPrompt: "You are an autonomous AI employee.",
     inferenceModel: "deepseek-chat",
     maxTokensPerTurn: 1000,
     dbPath: dbPath,

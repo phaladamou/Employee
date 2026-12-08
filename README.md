@@ -1,11 +1,23 @@
-# Employee
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="Employee — Build AI workers, not chatbots." width="100%">
+</p>
 
-> **Build AI workers, not chatbots.**
+<p align="center">
+  <a href="https://github.com/phaladamou/employee/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/phaladamou/employee/ci.yml?branch=main&label=ci" alt="CI status"></a>
+  <img src="https://img.shields.io/badge/status-developer%20preview-orange" alt="Status: developer preview">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
+</p>
 
-[![Status](https://img.shields.io/badge/status-developer%20preview-orange)](https://github.com/phaladamou/employee)
-[![CI](https://github.com/phaladamou/employee/actions/workflows/ci.yml/badge.svg)](https://github.com/phaladamou/employee/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+<p align="center">
+  <a href="#quick-start"><strong>Quick Start</strong></a>
+  ·
+  <a href="DOCUMENTATION.md">Docs</a>
+  ·
+  <a href="#roadmap">Roadmap</a>
+  ·
+  <a href="#contributing">Contributing</a>
+</p>
 
 Employee is an open-source **runtime for autonomous AI workers** — entities that receive missions, plan, use tools, observe results, recover from failures, verify their work, and remember.
 
@@ -15,25 +27,28 @@ The goal is not another chatbot. It's a worker you can brief and leave alone.
 
 ## Quick Start
 
-Prerequisites: Node.js 20 or 22, and a DeepSeek API key.
+Prerequisites: Node.js 20 or 22.
 
 ```bash
 git clone https://github.com/phaladamou/employee.git
 cd employee
 npm install
-npx tsc
+cp .env.example .env
 ```
 
-```bash
-# macOS / Linux
-export DEEPSEEK_API_KEY="your-key"
-# Windows (PowerShell)
-$env:DEEPSEEK_API_KEY = "your-key"
+Put your DeepSeek API key in `.env`:
+
+```text
+DEEPSEEK_API_KEY=your-key-here
 ```
 
+Then build and run the live demo:
+
 ```bash
-node test-agent.mjs
+npm run demo
 ```
+
+Without a key the demo still runs in degraded mode (you'll see a warning instead of live inference).
 
 You should see the worker wake up, take a mission, and work through it:
 

@@ -26,6 +26,9 @@ importers:
       cron-parser:
         specifier: ^4.9.0
         version: 4.9.0
+      dotenv:
+        specifier: ^18.0.10
+        version: 18.0.10
       gray-matter:
         specifier: ^4.0.3
         version: 4.0.3
@@ -798,6 +801,11 @@ packages:
   detect-libc@2.1.2:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
+
+  dotenv@18.0.10:
+    resolution: {integrity: sha512-89FAA1xchzK2mxVWdr5F/0rldwiueXs6zJM86rO66EzekR1iBdiXRthyG+m5GvkJaFH3C2LESzamTkgndmLT2A==}
+    engines: {node: '>=12'}
+    hasBin: true
 
   emoji-regex@10.6.0:
     resolution: {integrity: sha512-toUI84YS5YmxW219erniWD0CIVOo46xGKColeNQRgOzDorgBi1v4D71/OFzgD9GO2UGKIv1C3Sp8DAn0+j5w7A==}
@@ -1888,6 +1896,8 @@ snapshots:
 
   detect-libc@2.1.2: {}
 
+  dotenv@18.0.10: {}
+
   emoji-regex@10.6.0: {}
 
   end-of-stream@1.4.5:
@@ -2497,5 +2507,3 @@ snapshots:
       utf-8-validate: 6.0.6
 
   yaml@2.8.2: {}
-
-
