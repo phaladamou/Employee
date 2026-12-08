@@ -131,8 +131,9 @@ export async function installSkillFromGit(
     throw new Error(`installSkillFromGit: refusing suspicious URL "${url}"`);
   }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "skill-install-"));
+  const sh = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
   try {
-    const result = await local.exec(`git clone --depth 1 ${url} ${tmp}/repo`);
+    const result = await local.exec(`git clone --depth 1 ${sh(url)} ${sh(`${tmp}/repo`)}`);
     if (result.exitCode !== 0) {
       throw new Error(`git clone failed: ${result.stderr.trim() || "unknown error"}`);
     }
@@ -158,7 +159,14 @@ export async function installSkillFromUrl(
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     throw new Error(`installSkillFromUrl: refusing non-http(s) URL "${url}"`);
   }
-  const response = await fetch(url);
+  let response: Response;
+  try {
+    response = await fetch(url);
+  } catch (err) {
+    throw new Error(
+      `installSkillFromUrl: request failed for ${url}: ${(err as Error).message}`,
+    );
+  }
   if (!response.ok) {
     throw new Error(`installSkillFromUrl: HTTP ${response.status} for ${url}`);
   }

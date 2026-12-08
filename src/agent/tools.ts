@@ -544,6 +544,10 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
       },
       execute: async (args, ctx) => {
         const commit = args.commit as string | undefined;
+        // The hash is interpolated into a shell command: strict shape check.
+        if (commit !== undefined && !/^[0-9a-fA-F]{4,64}$/.test(commit)) {
+          return `Blocked: invalid commit hash "${commit}"`;
+        }
 
         // Run git commands inside sandbox via local.exec()
         const run = async (cmd: string) => {
