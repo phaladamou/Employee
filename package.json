@@ -21,7 +21,8 @@
   },
   "bin": {
     "employee": "dist/index.js",
-    "local-employee": "dist/index.js"
+    "local-employee": "dist/index.js",
+    "employee-tui": "dist/tui/index.js"
   },
   "repository": {
     "type": "git",
@@ -46,7 +47,8 @@
     "test:security": "vitest run --grep 'security|injection|policy'",
     "test:ci": "vitest run --reporter=verbose",
     "clean": "rm -rf dist && pnpm -r clean",
-    "demo": "tsc && node test-agent.mjs"
+    "demo": "tsc && node test-agent.mjs",
+    "tui": "tsc && node dist/tui/index.js"
   },
   "dependencies": {
     "@types/better-sqlite3": "^7.6.0",
@@ -55,15 +57,20 @@
     "cron-parser": "^4.9.0",
     "dotenv": "^18.0.10",
     "gray-matter": "^4.0.3",
+    "ink": "^8.0.0",
+    "ink-text-input": "^6.0.0",
     "js-tiktoken": "^1.0.21",
     "openai": "^6.24.0",
     "ora": "^8.0.0",
+    "react": "^19.3.1",
     "simple-git": "^3.24.0",
     "ulid": "^2.3.0",
     "yaml": "^2.4.0"
   },
   "devDependencies": {
     "@types/node": "^20.10.0",
+    "@types/react": "^19.3.3",
+    "ink-testing-library": "^4.0.0",
     "tsx": "^4.7.0",
     "typescript": "^5.9.3",
     "vitest": "^2.0.0"
