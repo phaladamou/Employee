@@ -36,11 +36,13 @@ npm install
 cp .env.example .env
 ```
 
-Put your DeepSeek API key in `.env`:
+Put your API key in `.env` (any OpenAI-compatible provider works):
 
 ```text
-DEEPSEEK_API_KEY=your-key-here
+EMPLOYEE_API_KEY=your-key-here
 ```
+
+To use another provider, set `EMPLOYEE_MODEL` and `EMPLOYEE_BASE_URL` too — see `.env.example` for OpenAI, OpenRouter, and Ollama examples.
 
 Then build and run the live demo:
 
@@ -100,14 +102,13 @@ Every cycle the worker reasons, acts through tools, reads back structured observ
 
 ## Models
 
-Model-agnostic inference layer:
+Model-agnostic inference layer — one OpenAI-compatible client serves every provider, configured through `EMPLOYEE_BASE_URL` / `EMPLOYEE_MODEL` / `EMPLOYEE_API_KEY`:
 
 | Provider | Mode |
 |---|---|
 | DeepSeek | API (default demo) |
-| OpenAI | API |
-| Anthropic | API |
-| Ollama | Local (in progress) |
+| OpenAI, OpenRouter, Together… | API (set base URL + model) |
+| Ollama | Local (`http://localhost:11434/v1`, in progress) |
 
 ## Architecture
 

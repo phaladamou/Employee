@@ -186,8 +186,18 @@ export interface InferenceResponse {
   finishReason: string;
 }
 
+export interface ChatOptions {
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+  tools?: unknown[];
+  toolChoice?: "auto" | "none" | "required" | Record<string, unknown>;
+  responseFormat?: { type: "json_object" | "text" };
+  [key: string]: unknown;
+}
+
 export interface InferenceClient {
-  chat(messages: ChatMessage[], options?: any): Promise<InferenceResponse>;
+  chat(messages: ChatMessage[], options?: ChatOptions): Promise<InferenceResponse>;
   setLowComputeMode(enabled: boolean): void;
   getDefaultModel(): string;
 }
