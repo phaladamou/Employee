@@ -131,7 +131,7 @@ export interface TokenUsage {
 }
 
 export type RiskLevel = "safe" | "caution" | "dangerous" | "forbidden";
-export type ToolCategory = "vm" | "financial" | "memory" | "system" | "self_mod" | "survival" | "skills" | "git" | "registry" | "replication" | "web";
+export type ToolCategory = "vm" | "financial" | "memory" | "system" | "self_mod" | "survival" | "skills" | "git" | "github" | "registry" | "replication" | "web";
 
 export interface EmployeeTool {
   name: string;

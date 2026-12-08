@@ -1305,6 +1305,218 @@ Model: ${ctx.inference.getDefaultModel()}
       },
     },
 
+    // ── GitHub Tools ──
+    {
+      name: "github_issue_list",
+      description: "List issues of a GitHub repository.",
+      category: "github",
+      riskLevel: "safe",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string", description: "Repository owner" },
+          repo: { type: "string", description: "Repository name" },
+          state: { type: "string", description: "open, closed, or all (default: open)" },
+        },
+        required: ["owner", "repo"],
+      },
+      execute: async (args, _ctx) => {
+        const { listIssues, formatIssues } = await import("../github/api.js");
+        return formatIssues(
+          await listIssues(args.owner as string, args.repo as string, (args.state as string) || "open"),
+        );
+      },
+    },
+    {
+      name: "github_issue_read",
+      description: "Read a GitHub issue with its comments.",
+      category: "github",
+      riskLevel: "safe",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string", description: "Repository owner" },
+          repo: { type: "string", description: "Repository name" },
+          number: { type: "number", description: "Issue number" },
+        },
+        required: ["owner", "repo", "number"],
+      },
+      execute: async (args, _ctx) => {
+        const { readIssue } = await import("../github/api.js");
+        const { issue, comments } = await readIssue(args.owner as string, args.repo as string, args.number as number);
+        if (!issue) return "Issue not found.";
+        const out = [`#${issue.number} [${issue.state}] ${issue.title}`, issue.url, "", issue.body || "(no body)"];
+        for (const c of comments) out.push("", `--- ${c.author} (${c.createdAt}) ---`, c.body);
+        return out.join("\n");
+      },
+    },
+    {
+      name: "github_issue_create",
+      description: "Create a GitHub issue. Needs GITHUB_TOKEN.",
+      category: "github",
+      riskLevel: "caution",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string", description: "Repository owner" },
+          repo: { type: "string", description: "Repository name" },
+          title: { type: "string", description: "Issue title" },
+          body: { type: "string", description: "Issue body (optional)" },
+        },
+        required: ["owner", "repo", "title"],
+      },
+      execute: async (args, _ctx) => {
+        const { createIssue } = await import("../github/api.js");
+        const issue = await createIssue(
+          args.owner as string,
+          args.repo as string,
+          args.title as string,
+          (args.body as string) || "",
+        );
+        return `Issue created: #${issue.number} ${issue.url}`;
+      },
+    },
+    {
+      name: "github_issue_comment",
+      description: "Comment on a GitHub issue. Needs GITHUB_TOKEN.",
+      category: "github",
+      riskLevel: "caution",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string", description: "Repository owner" },
+          repo: { type: "string", description: "Repository name" },
+          number: { type: "number", description: "Issue number" },
+          body: { type: "string", description: "Comment body" },
+        },
+        required: ["owner", "repo", "number", "body"],
+      },
+      execute: async (args, _ctx) => {
+        const { commentOnIssue } = await import("../github/api.js");
+        await commentOnIssue(args.owner as string, args.repo as string, args.number as number, args.body as string);
+        return `Comment posted on #${args.number as number}.`;
+      },
+    },
+    {
+      name: "github_pr_list",
+      description: "List pull requests of a GitHub repository.",
+      category: "github",
+      riskLevel: "safe",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string", description: "Repository owner" },
+          repo: { type: "string", description: "Repository name" },
+          state: { type: "string", description: "open, closed, or all (default: open)" },
+        },
+        required: ["owner", "repo"],
+      },
+      execute: async (args, _ctx) => {
+        const { listPulls, formatPulls } = await import("../github/api.js");
+        return formatPulls(
+          await listPulls(args.owner as string, args.repo as string, (args.state as string) || "open"),
+        );
+      },
+    },
+    {
+      name: "github_pr_read",
+      description: "Read a GitHub pull request (title, branches, body, mergeable).",
+      category: "github",
+      riskLevel: "safe",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string", description: "Repository owner" },
+          repo: { type: "string", description: "Repository name" },
+          number: { type: "number", description: "Pull request number" },
+        },
+        required: ["owner", "repo", "number"],
+      },
+      execute: async (args, _ctx) => {
+        const { readPull } = await import("../github/api.js");
+        const pr = await readPull(args.owner as string, args.repo as string, args.number as number);
+        if (!pr) return "Pull request not found.";
+        return `#${pr.number} [${pr.state}] ${pr.title}\n${pr.url}\n${pr.head} → ${pr.base} | mergeable: ${pr.mergeable ?? "unknown"}\n\n${pr.body || "(no body)"}`;
+      },
+    },
+    {
+      name: "github_pr_create",
+      description: "Open a GitHub pull request. Needs GITHUB_TOKEN.",
+      category: "github",
+      riskLevel: "caution",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string", description: "Repository owner" },
+          repo: { type: "string", description: "Repository name" },
+          title: { type: "string", description: "PR title" },
+          head: { type: "string", description: "Source branch" },
+          base: { type: "string", description: "Target branch" },
+          body: { type: "string", description: "PR body (optional)" },
+        },
+        required: ["owner", "repo", "title", "head", "base"],
+      },
+      execute: async (args, _ctx) => {
+        const { createPull } = await import("../github/api.js");
+        const pr = await createPull(
+          args.owner as string,
+          args.repo as string,
+          args.title as string,
+          args.head as string,
+          args.base as string,
+          (args.body as string) || "",
+        );
+        return `Pull request created: #${pr.number} ${pr.url}`;
+      },
+    },
+    {
+      name: "github_pr_merge",
+      description: "Merge a GitHub pull request. Needs GITHUB_TOKEN.",
+      category: "github",
+      riskLevel: "dangerous",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string", description: "Repository owner" },
+          repo: { type: "string", description: "Repository name" },
+          number: { type: "number", description: "Pull request number" },
+        },
+        required: ["owner", "repo", "number"],
+      },
+      execute: async (args, _ctx) => {
+        const { mergePull } = await import("../github/api.js");
+        const res = await mergePull(args.owner as string, args.repo as string, args.number as number);
+        return res.merged ? `Pull request #${args.number as number} merged.` : `Merge refused: ${res.message}`;
+      },
+    },
+    {
+      name: "github_file_read",
+      description: "Read a file from a GitHub repository without cloning it.",
+      category: "github",
+      riskLevel: "safe",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string", description: "Repository owner" },
+          repo: { type: "string", description: "Repository name" },
+          path: { type: "string", description: "File path in the repo" },
+          ref: { type: "string", description: "Branch, tag, or commit (default: default branch)" },
+        },
+        required: ["owner", "repo", "path"],
+      },
+      execute: async (args, _ctx) => {
+        const { readRepoFile } = await import("../github/api.js");
+        const file = await readRepoFile(
+          args.owner as string,
+          args.repo as string,
+          args.path as string,
+          args.ref as string | undefined,
+        );
+        if (!file) return "File not found.";
+        return `${file.path} (${file.size} bytes)${file.truncated ? " [truncated]" : ""}:\n${file.content}`;
+      },
+    },
+
     // ── Registry Tools ──
     {
       name: "register_erc8004",
