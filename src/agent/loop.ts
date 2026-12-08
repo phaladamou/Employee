@@ -14,6 +14,7 @@ import { MissionControl } from "../orchestration/mission-control.js";
 import { createObservation, formatObservation } from "../orchestration/observation.js";
 import { evaluateProgress } from "../orchestration/progress-evaluator.js";
 import { classifyInput, isSmallTalk } from "../orchestration/mission-classifier.js";
+import { truncateText } from "./truncate.js";
 import type { Goal } from "../orchestration/task-graph.js";
 import { WorkingMemoryManager } from "../memory/working.js";
 import { MemoryManager } from "../memory/memory-manager.js";
@@ -130,7 +131,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
                 emit?.({ type: "message-delta", delta }),
               )
             : await inference.chat(replyMessages);
-        const replyText = (replyRes.message?.content || replyRes.content || "").trim().slice(0, 1500) || "(no reply)";
+        const replyText = truncateText(replyRes.message?.content || replyRes.content || "", 4000) || "(no reply)";
         log(config, "[REPLY] " + replyText.slice(0, 200));
         emit?.({ type: "message", text: replyText });
         // Direct answers get follow-ups too, grounded in the user input.
@@ -270,7 +271,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         log(config, "[MISSION] Mission completed after observation and verification");
         missionCompleted = true;
         emit?.({ type: "mission-completed" });
-        const finalAnswer = (thinking || "").trim().slice(0, 1500);
+        const finalAnswer = truncateText(thinking || "", 4000);
         if (finalAnswer !== "") emit?.({ type: "message", text: finalAnswer });
         await emitSuggestions("completed");
         running = false;

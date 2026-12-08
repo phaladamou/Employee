@@ -1,4 +1,5 @@
 import type { ChatMessage, InferenceClient } from "../types.js";
+import { truncateText } from "../agent/truncate.js";
 
 export const MAX_SUGGESTIONS = 3;
 
@@ -90,7 +91,7 @@ export async function generateClosingSummary(
       (res as { message?: { content?: string }; content?: string }).message?.content ??
       (res as { content?: string }).content ??
       "";
-    return text.trim().slice(0, 1000);
+    return truncateText(text, 2000);
   } catch {
     return "";
   }
