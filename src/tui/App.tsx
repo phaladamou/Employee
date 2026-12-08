@@ -4,7 +4,7 @@ import TextInput from "ink-text-input";
 
 import type { AgentLoopEvent } from "../agent/loop-events.js";
 import { eventToLines, makeLine, type ChatLine } from "./lines.js";
-import { parseInlineMarkdown } from "./markdown.js";
+import { parseInlineMarkdown, parseTableBlock, tableWidths, truncateCell, type MdTable } from "./markdown.js";
 
 export interface TuiRunner {
   submitMission(mission: string, onEvent: (event: AgentLoopEvent) => void): Promise<void>;
@@ -75,34 +75,139 @@ function StepView({ step }: { step: StepBlock }): React.JSX.Element {
   return <Text dimColor>✓ {step.tool} · {step.durationMs}ms</Text>;
 }
 
-/** LLM prose only (agent + thoughts): headers, bold, italic, code, strike. */
-function RichText({ text }: { text: string }): React.JSX.Element {
+type RichBlock =
+  | { type: "text"; lines: string[] }
+  | { type: "code"; lines: string[] }
+  | { type: "table"; table: MdTable };
+
+function splitRichBlocks(text: string): RichBlock[] {
   const lines = text.split("\n");
+  const blocks: RichBlock[] = [];
+  let textBuf: string[] = [];
+  const flushText = (): void => {
+    if (textBuf.length > 0) {
+      blocks.push({ type: "text", lines: textBuf });
+      textBuf = [];
+    }
+  };
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.trim().startsWith("```")) {
+      flushText();
+      const code: string[] = [];
+      i += 1;
+      while (i < lines.length && !lines[i].trim().startsWith("```")) {
+        code.push(lines[i]);
+        i += 1;
+      }
+      i += 1;
+      blocks.push({ type: "code", lines: code });
+      continue;
+    }
+    const table = parseTableBlock(lines.slice(i));
+    if (table) {
+      flushText();
+      blocks.push({ type: "table", table: table.table });
+      i += table.consumed;
+      continue;
+    }
+    textBuf.push(line);
+    i += 1;
+  }
+  flushText();
+  return blocks;
+}
+
+function InlineSegments({ content }: { content: string }): React.JSX.Element {
   return (
     <Text>
-      {lines.map((content, li) => {
-        const header = /^#{1,3}\s+(.*)$/.exec(content);
+      {parseInlineMarkdown(content).map((seg, si) => (
+        <Text
+          key={si}
+          bold={seg.bold || undefined}
+          italic={seg.italic || undefined}
+          strikethrough={seg.strike || undefined}
+          color={seg.code ? "yellow" : undefined}
+        >
+          {seg.text}
+        </Text>
+      ))}
+    </Text>
+  );
+}
+
+function TableView({ table }: { table: MdTable }): React.JSX.Element {
+  const widths = tableWidths(table);
+  const renderRow = (cells: string[]): string =>
+    cells
+      .map((c, i) => truncateCell(c).padEnd(widths[i] ?? c.length))
+      .join(" │ ");
+  const rows = table.rows.map((r) => renderRow(r));
+  return (
+    <Text>
+      <Text bold>{renderRow(table.header)}</Text>
+      {"\n"}
+      <Text dimColor>{widths.map((w) => "─".repeat(w)).join("─┼─")}</Text>
+      {rows.map((r, i) => (
+        <Text key={i}>
+          {"\n"}
+          {r}
+        </Text>
+      ))}
+    </Text>
+  );
+}
+
+function CodeView({ lines }: { lines: string[] }): React.JSX.Element {
+  return (
+    <Text>
+      {lines.map((content, i) => {
+        const trimmed = content.trimStart();
+        const color =
+          trimmed.startsWith("+") && !trimmed.startsWith("+++")
+            ? "green"
+            : trimmed.startsWith("-") && !trimmed.startsWith("---")
+              ? "red"
+              : trimmed.startsWith("@@")
+                ? "cyan"
+                : undefined;
         return (
-          <Text key={li}>
-            {header ? (
-              <Text bold>{header[1]}</Text>
-            ) : (
-              parseInlineMarkdown(content).map((seg, si) => (
-                <Text
-                  key={si}
-                  bold={seg.bold || undefined}
-                  italic={seg.italic || undefined}
-                  strikethrough={seg.strike || undefined}
-                  color={seg.code ? "yellow" : undefined}
-                >
-                  {seg.text}
-                </Text>
-              ))
-            )}
-            {li < lines.length - 1 ? "\n" : ""}
+          <Text key={i} color={color} dimColor={color === undefined}>
+            {i > 0 ? "\n" : ""}
+            {content}
           </Text>
         );
       })}
+    </Text>
+  );
+}
+
+/** LLM prose only (agent + thoughts): headers, bold, italic, code, tables. */
+function RichText({ text }: { text: string }): React.JSX.Element {
+  const blocks = splitRichBlocks(text);
+  return (
+    <Text>
+      {blocks.map((block, bi) => (
+        <Text key={bi}>
+          {bi > 0 ? "\n" : ""}
+          {block.type === "table" ? (
+            <TableView table={block.table} />
+          ) : block.type === "code" ? (
+            <CodeView lines={block.lines} />
+          ) : (
+            block.lines.map((content, li) => {
+              const header = /^#{1,3}\s+(.*)$/.exec(content);
+              return (
+                <Text key={li}>
+                  {header ? <Text bold>{header[1]}</Text> : <InlineSegments content={content} />}
+                  {li < block.lines.length - 1 ? "\n" : ""}
+                </Text>
+              );
+            })
+          )}
+        </Text>
+      ))}
     </Text>
   );
 }
@@ -167,6 +272,9 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
   ]);
   // The only live history element: the currently running step.
   const [runningStep, setRunningStep] = useState<StepBlock | null>(null);
+  // Mirrored in a ref: folding must not nest setState inside an updater,
+  // which would reorder the finished step after later lines.
+  const runningStepRef = useRef<StepBlock | null>(null);
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
   const [agentState, setAgentState] = useState("idle");
@@ -225,7 +333,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
       }
       if (event.type === "tool") {
         blockCounter += 1;
-        setRunningStep({
+        const step: StepBlock = {
           type: "step",
           id: `step-${blockCounter}`,
           tool: event.name,
@@ -233,23 +341,26 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
           status: "running",
           output: "",
           durationMs: 0,
-        });
+        };
+        runningStepRef.current = step;
+        setRunningStep(step);
         return;
       }
       if (event.type === "observation") {
-        // Fold the finished step into history as one summary line.
-        setRunningStep((current) => {
-          if (current) {
-            const done: StepBlock = {
+        // Fold the finished step into history as one summary line, in order.
+        const current = runningStepRef.current;
+        runningStepRef.current = null;
+        setRunningStep(null);
+        if (current) {
+          appendStatic([
+            {
               ...current,
               status: event.success ? "ok" : "fail",
               output: event.output,
               durationMs: event.durationMs,
-            };
-            appendStatic([done]);
-          }
-          return null;
-        });
+            },
+          ]);
+        }
         return;
       }
       appendLines(eventToLines(event));
@@ -302,6 +413,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
       setMenuIndex(0);
       if (item === MENU_CLEAR) {
         setStaticBlocks([{ type: "line", line: welcomeLine(agentName) }]);
+        runningStepRef.current = null;
         setRunningStep(null);
         setSuggestions([]);
       } else if (item === MENU_INFO) {

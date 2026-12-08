@@ -138,6 +138,48 @@ describe("TUI App", () => {
     unmount();
   });
 
+  it("renders tables and code fences instead of raw markdown", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("hi");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    runner.calls[0].onEvent({
+      type: "message",
+      text: "Intro\n| A | B |\n|---|---|\n| 1 | 2 |\n```diff\n+ added\n- removed\n```\nDone",
+    });
+    await tick();
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("A │ B");
+    expect(frame).not.toContain("|---|---|");
+    expect(frame).not.toContain("```");
+    expect(frame).toContain("added");
+    unmount();
+  });
+
+  it("keeps finished steps before later lines", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("hi");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    runner.calls[0].onEvent({ type: "tool", name: "exec", args: {} });
+    await tick();
+    runner.calls[0].onEvent({ type: "observation", tool: "exec", success: true, output: "ok", durationMs: 1 });
+    runner.calls[0].onEvent({ type: "message", text: "after-step-marker" });
+    await tick();
+    const frame = lastFrame() ?? "";
+    expect(frame.indexOf("✓ exec")).toBeGreaterThan(-1);
+    expect(frame.indexOf("✓ exec")).toBeLessThan(frame.indexOf("after-step-marker"));
+    unmount();
+  });
+
   it("renders agent answers and offers verbose in the menu", async () => {
     const runner = makeRunner();
     const { lastFrame, stdin, unmount } = render(

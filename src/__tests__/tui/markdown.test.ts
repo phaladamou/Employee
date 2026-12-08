@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseInlineMarkdown } from "../../tui/markdown.js";
+import { parseInlineMarkdown, parseTableBlock, tableWidths } from "../../tui/markdown.js";
 
 describe("parseInlineMarkdown", () => {
   it("parses bold", () => {
@@ -37,5 +37,28 @@ describe("parseInlineMarkdown", () => {
   it("keeps snake_case untouched", () => {
     const text = "use my_variable_name here";
     expect(parseInlineMarkdown(text).map((s) => s.text).join("")).toBe(text);
+  });
+});
+
+describe("parseTableBlock", () => {
+  it("parses header, delimiter, and rows", () => {
+    const parsed = parseTableBlock(["| A | B |", "|---|---|", "| 1 | 2 |", "| 3 | 4 |", "after"]);
+    expect(parsed?.table.header).toEqual(["A", "B"]);
+    expect(parsed?.table.rows).toEqual([
+      ["1", "2"],
+      ["3", "4"],
+    ]);
+    expect(parsed?.consumed).toBe(4);
+  });
+
+  it("rejects non-tables", () => {
+    expect(parseTableBlock(["| A |", "not a delimiter"])).toBeNull();
+    expect(parseTableBlock(["plain"])).toBeNull();
+    expect(parseTableBlock(["| only one line |"])).toBeNull();
+  });
+
+  it("computes capped column widths", () => {
+    const widths = tableWidths({ header: ["H"], rows: [["x".repeat(100)]] });
+    expect(widths).toEqual([42]);
   });
 });

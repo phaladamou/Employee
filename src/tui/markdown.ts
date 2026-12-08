@@ -94,3 +94,57 @@ export function parseInlineMarkdown(input: string): MdSegment[] {
   }
   return merged;
 }
+
+export interface MdTable {
+  header: string[];
+  rows: string[][];
+}
+
+function splitRow(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\||\|$/g, "")
+    .split("|")
+    .map((c) => c.trim());
+}
+
+function isDelimiterRow(cells: string[]): boolean {
+  return cells.length > 0 && cells.every((c) => /^:?-{1,}:?$/.test(c));
+}
+
+/**
+ * Parse a GitHub-style table starting at lines[0]. Returns the table plus
+ * how many input lines it consumed, or null when not a table.
+ */
+export function parseTableBlock(lines: string[]): { table: MdTable; consumed: number } | null {
+  if (lines.length < 2) return null;
+  if (!lines[0].trim().startsWith("|")) return null;
+  const header = splitRow(lines[0]);
+  if (!isDelimiterRow(splitRow(lines[1]))) return null;
+  const rows: string[][] = [];
+  let consumed = 2;
+  for (let i = 2; i < lines.length; i++) {
+    if (!lines[i].trim().startsWith("|")) break;
+    rows.push(splitRow(lines[i]));
+    consumed += 1;
+  }
+  return { table: { header, rows }, consumed };
+}
+
+/** Column widths for aligned rendering (capped so one cell cannot explode). */
+export function tableWidths(table: MdTable, maxCell = 42): number[] {
+  const cols = Math.max(table.header.length, ...table.rows.map((r) => r.length));
+  const widths = new Array<number>(cols).fill(0);
+  const consider = (row: string[]): void => {
+    row.forEach((cell, i) => {
+      widths[i] = Math.max(widths[i], Math.min(cell.length, maxCell));
+    });
+  };
+  consider(table.header);
+  table.rows.forEach(consider);
+  return widths;
+}
+
+export function truncateCell(cell: string, maxCell = 42): string {
+  return cell.length > maxCell ? `${cell.slice(0, maxCell - 1)}…` : cell;
+}
