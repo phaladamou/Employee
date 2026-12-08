@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { Box, Static, Text, useApp, useInput } from "ink";
+import { Box, Text, useApp, useInput } from "ink";
 import TextInput from "ink-text-input";
 
 import type { AgentLoopEvent } from "../agent/loop-events.js";
@@ -249,32 +249,15 @@ function LineView({ line, agentName }: { line: ChatLine; agentName: string }): R
   }
 }
 
-function BlockView({ block, agentName }: { block: Block; agentName: string }): React.JSX.Element {
-  if (block.type === "step") {
-    return (
-      <Box>
-        <StepView step={block} />
-      </Box>
-    );
-  }
-  return (
-    <Box marginBottom={block.line.kind === "user" ? 1 : 0}>
-      <LineView line={block.line} agentName={agentName} />
-    </Box>
-  );
-}
-
 export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps): React.JSX.Element {
   const { exit } = useApp();
-  // Append-only history: printed once, never re-rendered.
-  const [staticBlocks, setStaticBlocks] = useState<Block[]>(() => [
+  // Ordered chat history: header stays on top, input at the bottom.
+  const [blocks, setBlocks] = useState<Block[]>(() => [
     { type: "line", line: welcomeLine(agentName) },
   ]);
-  // The only live history element: the currently running step.
-  const [runningStep, setRunningStep] = useState<StepBlock | null>(null);
-  // Mirrored in a ref: folding must not nest setState inside an updater,
-  // which would reorder the finished step after later lines.
-  const runningStepRef = useRef<StepBlock | null>(null);
+  // Id of the running step, mirrored in a ref so folding stays a pure,
+  // order-preserving map (never a nested setState inside an updater).
+  const runningStepIdRef = useRef<string | null>(null);
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
   const [agentState, setAgentState] = useState("idle");
@@ -296,16 +279,16 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
   const [selSugg, setSelSugg] = useState(0);
   const menuItems = [MENU_CLEAR, MENU_INFO, `${MENU_VERBOSE}: ${verbose ? "on" : "off"}`, MENU_QUIT];
 
-  const appendStatic = useCallback((next: Block[]) => {
+  const appendBlocks = useCallback((next: Block[]) => {
     if (next.length === 0) return;
-    setStaticBlocks((prev) => [...prev, ...next].slice(-MAX_BLOCKS));
+    setBlocks((prev) => [...prev, ...next].slice(-MAX_BLOCKS));
   }, []);
 
   const appendLines = useCallback(
     (next: ChatLine[]) => {
-      appendStatic(next.map((line) => ({ type: "line" as const, line })));
+      appendBlocks(next.map((line) => ({ type: "line" as const, line })));
     },
-    [appendStatic],
+    [appendBlocks],
   );
 
   const handleEvent = useCallback(
@@ -342,30 +325,28 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
           output: "",
           durationMs: 0,
         };
-        runningStepRef.current = step;
-        setRunningStep(step);
+        runningStepIdRef.current = step.id;
+        appendBlocks([step]);
         return;
       }
       if (event.type === "observation") {
-        // Fold the finished step into history as one summary line, in order.
-        const current = runningStepRef.current;
-        runningStepRef.current = null;
-        setRunningStep(null);
-        if (current) {
-          appendStatic([
-            {
-              ...current,
-              status: event.success ? "ok" : "fail",
-              output: event.output,
-              durationMs: event.durationMs,
-            },
-          ]);
-        }
+        // Fold the running step in place: pure map, order preserved.
+        const id = runningStepIdRef.current;
+        runningStepIdRef.current = null;
+        if (!id) return;
+        const status: StepStatus = event.success ? "ok" : "fail";
+        setBlocks((prev) =>
+          prev.map((b) =>
+            b.type === "step" && b.id === id
+              ? { ...b, status, output: event.output, durationMs: event.durationMs }
+              : b,
+          ),
+        );
         return;
       }
       appendLines(eventToLines(event));
     },
-    [appendLines, appendStatic],
+    [appendLines, appendBlocks],
   );
 
   const submitText = useCallback(
@@ -412,9 +393,8 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
       setMenuOpen(false);
       setMenuIndex(0);
       if (item === MENU_CLEAR) {
-        setStaticBlocks([{ type: "line", line: welcomeLine(agentName) }]);
-        runningStepRef.current = null;
-        setRunningStep(null);
+        setBlocks([{ type: "line", line: welcomeLine(agentName) }]);
+        runningStepIdRef.current = null;
         setSuggestions([]);
       } else if (item === MENU_INFO) {
         appendLines([makeLine("info", `Connected: ${connectionLabel}`)]);
@@ -479,10 +459,17 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
       </Box>
 
       <Box flexDirection="column" flexGrow={1} paddingX={1} paddingY={1}>
-        <Static items={staticBlocks}>
-          {(block) => <BlockView key={block.type === "step" ? block.id : block.line.id} block={block} agentName={agentName} />}
-        </Static>
-        {runningStep && <StepView step={runningStep} />}
+        {blocks.map((block) =>
+          block.type === "step" ? (
+            <Box key={block.id}>
+              <StepView step={block} />
+            </Box>
+          ) : (
+            <Box key={block.line.id} marginBottom={block.line.kind === "user" ? 1 : 0}>
+              <LineView line={block.line} agentName={agentName} />
+            </Box>
+          ),
+        )}
         {streaming !== "" && (
           <Box>
             <Text>
