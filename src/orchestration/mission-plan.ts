@@ -13,10 +13,19 @@ export interface MissionPlan {
   currentTaskIndex: number;
 }
 
+/** Strip transport framing ("[Message from X]: ") for display-facing text. */
+export function cleanMissionText(formatted: string): string {
+  return formatted
+    .split("\n\n")
+    .map((part) => part.replace(/^\[Message from [^\]]+\]:\s*/, ""))
+    .join("\n\n")
+    .trim();
+}
+
 export function createPlan(goalId: string, missionDescription: string): MissionPlan {
   // Simple heuristique : décomposer la mission en étapes basiques
   const tasks: MissionTask[] = [];
-  
+
   if (missionDescription.toLowerCase().includes("compte") || missionDescription.toLowerCase().includes("count")) {
     tasks.push({ id: "task-1", description: "Count files using dir command", tool: "exec", completed: false });
   } else if (missionDescription.toLowerCase().includes("analyse") || missionDescription.toLowerCase().includes("analyze")) {
@@ -24,7 +33,7 @@ export function createPlan(goalId: string, missionDescription: string): MissionP
     tasks.push({ id: "task-2", description: "Read key files", tool: "exec", completed: false });
     tasks.push({ id: "task-3", description: "Write report", tool: "write_file", completed: false });
   } else {
-    tasks.push({ id: "task-1", description: missionDescription, tool: "exec", completed: false });
+    tasks.push({ id: "task-1", description: cleanMissionText(missionDescription), tool: "exec", completed: false });
   }
 
   return { goalId, tasks, currentTaskIndex: 0 };

@@ -18,7 +18,7 @@ import type { Goal } from "../orchestration/task-graph.js";
 import { WorkingMemoryManager } from "../memory/working.js";
 import { MemoryManager } from "../memory/memory-manager.js";
 import { filterRelevantMemories } from "../memory/memory-filter.js";
-import { createPlan, getNextTask, markTaskCompleted, isPlanComplete } from "../orchestration/mission-plan.js";
+import { createPlan, getNextTask, markTaskCompleted, isPlanComplete, cleanMissionText } from "../orchestration/mission-plan.js";
 import { generateFollowUps } from "../orchestration/suggestions.js";
 import type { AgentLoopEventHandler } from "./loop-events.js";
 
@@ -75,7 +75,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
     const inputType = classifyInput(formatted);
     if (inputType === "mission") {
       log(config, "[MISSION] Input classified as mission");
-      const goal: Goal = { id: ulid(), title: formatted.substring(0, 100), description: formatted, status: "active", strategy: null, rootTasks: [], createdAt: new Date().toISOString(), deadline: null };
+      const goal: Goal = { id: ulid(), title: cleanMissionText(formatted).substring(0, 100), description: formatted, status: "active", strategy: null, rootTasks: [], createdAt: new Date().toISOString(), deadline: null };
       await missionControl.startMission(goal);
       log(config, "[MISSION CONTROL] Mission started: " + goal.id);
       plan = createPlan(goal.id, goal.description);
