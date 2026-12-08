@@ -46,7 +46,7 @@ let blockCounter = 0;
 function welcomeLine(agentName: string): ChatLine {
   return makeLine(
     "info",
-    `Salut, je suis ${agentName}. Je suis réveillé et prêt à travailler. Quelle est ma mission ?`,
+    `Hi, I'm ${agentName}. I'm awake and ready to work. What's my mission?`,
   );
 }
 
@@ -158,6 +158,7 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
   const [menuIndex, setMenuIndex] = useState(0);
   const [verbose, setVerbose] = useState(false);
   const [streaming, setStreaming] = useState("");
+  const [selSugg, setSelSugg] = useState(0);
   const menuItems = [MENU_CLEAR, MENU_INFO, `${MENU_VERBOSE}: ${verbose ? "on" : "off"}`, MENU_QUIT];
 
   const appendBlocks = useCallback((next: Block[]) => {
@@ -176,6 +177,7 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
     (event: AgentLoopEvent) => {
       if (event.type === "suggestions") {
         setSuggestions(event.items);
+        setSelSugg(0);
         return;
       }
       if (event.type === "state") {
@@ -287,6 +289,21 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
       setVerbose((v) => !v);
       return;
     }
+    // Suggestion list navigation (empty input only, so typing is never hijacked).
+    if (!menuOpen && !running && suggestions.length > 0 && input === "") {
+      if (key.upArrow) {
+        setSelSugg((i) => (i + suggestions.length - 1) % suggestions.length);
+        return;
+      }
+      if (key.downArrow) {
+        setSelSugg((i) => (i + 1) % suggestions.length);
+        return;
+      }
+      if (key.return) {
+        setInput(suggestions[selSugg] ?? "");
+        return;
+      }
+    }
     if (!menuOpen) return;
     if (key.upArrow) setMenuIndex((i) => (i + menuItems.length - 1) % menuItems.length);
     else if (key.downArrow) setMenuIndex((i) => (i + 1) % menuItems.length);
@@ -337,11 +354,13 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
       </Box>
 
       {suggestions.length > 0 && !running && (
-        <Box paddingX={1}>
-          <Text dimColor>
-            Suggestions (type 1-{suggestions.length} to fill):{" "}
-            {suggestions.map((s, i) => `[${i + 1}] ${s}`).join("   ")}
-          </Text>
+        <Box flexDirection="column" paddingX={1}>
+          <Text dimColor>↑↓ to choose, Enter to fill (or type 1-{suggestions.length}):</Text>
+          {suggestions.map((s, i) => (
+            <Text key={i} color="green" bold={i === selSugg} dimColor={i !== selSugg}>
+              {i === selSugg ? "❯ " : "  "}[{i + 1}] {s}
+            </Text>
+          ))}
         </Box>
       )}
 

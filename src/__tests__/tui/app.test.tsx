@@ -23,7 +23,7 @@ describe("TUI App", () => {
     const { lastFrame, unmount } = render(<App runner={runner} agentName="Employee" connectionLabel="test" />);
     const frame = lastFrame() ?? "";
     expect(frame).toContain("Employee");
-    expect(frame).toContain("Salut, je suis Employee");
+    expect(frame).toContain("Hi, I'm Employee");
     expect(frame).toContain("Type a mission");
     expect(frame).toContain("[+] Options");
     unmount();
@@ -115,6 +115,28 @@ describe("TUI App", () => {
     unmount();
   });
 
+  it("navigates suggestions with arrows and fills on Enter", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("hi");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    runner.calls[0].onEvent({ type: "suggestions", items: ["First next", "Second next"] });
+    await tick();
+    await tick();
+    expect(lastFrame() ?? "").toContain("[1] First next");
+    stdin.write("\u001B[B"); // down arrow -> select second
+    await tick();
+    stdin.write("\r"); // Enter fills (input was empty)
+    await tick();
+    expect(lastFrame() ?? "").toContain("Second next");
+    expect(runner.calls).toHaveLength(1); // fill only, not submitted
+    unmount();
+  });
+
   it("renders agent answers and offers verbose in the menu", async () => {
     const runner = makeRunner();
     const { lastFrame, stdin, unmount } = render(
@@ -187,7 +209,7 @@ describe("TUI App", () => {
     stdin.write("\r"); // activate first item
     await tick();
     const frame = lastFrame() ?? "";
-    expect(frame).toContain("Salut, je suis Employee");
+    expect(frame).toContain("Hi, I'm Employee");
     expect(frame).not.toContain("Connection info\n");
     unmount();
   });
