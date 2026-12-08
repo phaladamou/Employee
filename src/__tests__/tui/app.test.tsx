@@ -53,6 +53,29 @@ describe("TUI App", () => {
     unmount();
   });
 
+  it("collapses finished steps to one line and keeps failures visible", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("Do X");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    runner.calls[0].onEvent({ type: "tool", name: "exec", args: { command: "ls -la /tmp/some/long/path" } });
+    await tick();
+    expect(lastFrame() ?? "").toContain("⚙ exec");
+    runner.calls[0].onEvent({ type: "observation", tool: "exec", success: true, output: "line1\nline2\nline3", durationMs: 12 });
+    runner.calls[0].onEvent({ type: "tool", name: "write_file", args: {} });
+    runner.calls[0].onEvent({ type: "observation", tool: "write_file", success: false, output: "disk full", durationMs: 3 });
+    await tick();
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("✓ exec · 12ms");
+    expect(frame).not.toContain("line1");
+    expect(frame).toContain("✗ write_file");
+    unmount();
+  });
+
   it("shows suggestions and fills input on 1/2/3", async () => {
     const runner = makeRunner();
     const { lastFrame, stdin, unmount } = render(

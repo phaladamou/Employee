@@ -15,14 +15,59 @@ interface AppProps {
   connectionLabel: string;
 }
 
-const MAX_LINES = 150;
+const MAX_BLOCKS = 150;
 const MENU_ITEMS = ["Clear chat", "Connection info", "Quit"] as const;
+
+type StepStatus = "running" | "ok" | "fail";
+
+interface StepBlock {
+  type: "step";
+  id: string;
+  tool: string;
+  args: string;
+  status: StepStatus;
+  output: string;
+  durationMs: number;
+}
+
+interface LineBlock {
+  type: "line";
+  line: ChatLine;
+}
+
+type Block = StepBlock | LineBlock;
+
+let blockCounter = 0;
 
 function welcomeLine(agentName: string): ChatLine {
   return makeLine(
     "info",
     `Salut, je suis ${agentName}. Je suis réveillé et prêt à travailler. Quelle est ma mission ?`,
   );
+}
+
+function shortArgs(args: Record<string, unknown>): string {
+  const text = JSON.stringify(args);
+  return text.length > 120 ? `${text.slice(0, 120)}…` : text;
+}
+
+/** A finished step collapses to one dim line; only the running step is expanded. */
+function StepView({ step }: { step: StepBlock }): React.JSX.Element {
+  if (step.status === "running") {
+    return (
+      <Box flexDirection="column">
+        <Text>
+          <Text color="yellow">⚙ {step.tool}</Text>
+          <Text dimColor> {step.args} …</Text>
+        </Text>
+      </Box>
+    );
+  }
+  if (step.status === "fail") {
+    const firstLine = step.output.split("\n")[0]?.slice(0, 120) ?? "";
+    return <Text color="red">✗ {step.tool} · {step.durationMs}ms · {firstLine}</Text>;
+  }
+  return <Text dimColor>✓ {step.tool} · {step.durationMs}ms</Text>;
 }
 
 function LineView({ line }: { line: ChatLine }): React.JSX.Element {
@@ -37,18 +82,12 @@ function LineView({ line }: { line: ChatLine }): React.JSX.Element {
     case "thought":
       return <Text dimColor italic>{line.text}</Text>;
     case "tool":
-      return (
-        <Text>
-          <Text color="yellow">⚙ {line.text.split(" ")[0]}</Text>
-          <Text dimColor>{line.text.slice(line.text.split(" ")[0].length)}</Text>
-        </Text>
-      );
     case "obs-ok":
-      return <Text color="green">{line.text}</Text>;
     case "obs-fail":
-      return <Text color="red">{line.text}</Text>;
+      // Tool activity renders as step blocks, never as raw lines.
+      return <Text dimColor>{line.text.split("\n")[0]}</Text>;
     case "success":
-      return <Text color="green" bold>{line.text}</Text>;
+      return <Text color="green" bold>✓ {line.text}</Text>;
     case "error":
       return <Text color="red" bold>{line.text}</Text>;
     case "info":
@@ -59,7 +98,9 @@ function LineView({ line }: { line: ChatLine }): React.JSX.Element {
 
 export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX.Element {
   const { exit } = useApp();
-  const [lines, setLines] = useState<ChatLine[]>(() => [welcomeLine(agentName)]);
+  const [blocks, setBlocks] = useState<Block[]>(() => [
+    { type: "line", line: welcomeLine(agentName) },
+  ]);
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
   const [agentState, setAgentState] = useState("idle");
@@ -67,10 +108,17 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuIndex, setMenuIndex] = useState(0);
 
-  const appendLines = useCallback((next: ChatLine[]) => {
+  const appendBlocks = useCallback((next: Block[]) => {
     if (next.length === 0) return;
-    setLines((prev) => [...prev, ...next].slice(-MAX_LINES));
+    setBlocks((prev) => [...prev, ...next].slice(-MAX_BLOCKS));
   }, []);
+
+  const appendLines = useCallback(
+    (next: ChatLine[]) => {
+      appendBlocks(next.map((line) => ({ type: "line" as const, line })));
+    },
+    [appendBlocks],
+  );
 
   const handleEvent = useCallback(
     (event: AgentLoopEvent) => {
@@ -82,9 +130,41 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
         setAgentState(event.state);
         return;
       }
+      if (event.type === "tool") {
+        blockCounter += 1;
+        appendBlocks([
+          {
+            type: "step",
+            id: `step-${blockCounter}`,
+            tool: event.name,
+            args: shortArgs(event.args),
+            status: "running",
+            output: "",
+            durationMs: 0,
+          },
+        ]);
+        return;
+      }
+      if (event.type === "observation") {
+        // Collapse the matching running step into its one-line summary.
+        setBlocks((prev) => {
+          const idx = prev.map((b) => b.type).lastIndexOf("step");
+          if (idx === -1) return prev;
+          const target = prev[idx];
+          if (target.type !== "step" || target.status !== "running") return prev;
+          const updated: StepBlock = {
+            ...target,
+            status: event.success ? "ok" : "fail",
+            output: event.output,
+            durationMs: event.durationMs,
+          };
+          return [...prev.slice(0, idx), updated, ...prev.slice(idx + 1)];
+        });
+        return;
+      }
       appendLines(eventToLines(event));
     },
-    [appendLines],
+    [appendBlocks, appendLines],
   );
 
   const handleSubmit = useCallback(
@@ -123,7 +203,7 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
       setMenuOpen(false);
       setMenuIndex(0);
       if (item === "Clear chat") {
-        setLines([welcomeLine(agentName)]);
+        setBlocks([{ type: "line", line: welcomeLine(agentName) }]);
         setSuggestions([]);
       } else if (item === "Connection info") {
         appendLines([makeLine("info", `Connected: ${connectionLabel}`)]);
@@ -159,11 +239,17 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
       </Box>
 
       <Box flexDirection="column" flexGrow={1} paddingX={1} paddingY={1}>
-        {lines.map((line) => (
-          <Box key={line.id} marginBottom={line.kind === "user" ? 1 : 0}>
-            <LineView line={line} />
-          </Box>
-        ))}
+        {blocks.map((block) =>
+          block.type === "step" ? (
+            <Box key={block.id}>
+              <StepView step={block} />
+            </Box>
+          ) : (
+            <Box key={block.line.id} marginBottom={block.line.kind === "user" ? 1 : 0}>
+              <LineView line={block.line} />
+            </Box>
+          ),
+        )}
         {menuOpen && (
           <Box flexDirection="column" borderStyle="round" borderColor="cyan" paddingX={1} marginTop={1}>
             {MENU_ITEMS.map((item, i) => (
