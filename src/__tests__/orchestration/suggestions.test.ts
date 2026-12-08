@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildSuggestionsPrompt, MAX_SUGGESTIONS, parseSuggestions } from "../../orchestration/suggestions.js";
+import {
+  availableCapabilities,
+  buildSuggestionsPrompt,
+  MAX_SUGGESTIONS,
+  parseSuggestions,
+} from "../../orchestration/suggestions.js";
 
 describe("parseSuggestions", () => {
   it("parses a numbered list", () => {
@@ -32,5 +37,25 @@ describe("buildSuggestionsPrompt", () => {
   it("marks unfinished outcomes", () => {
     const p = buildSuggestionsPrompt("Create X", "unfinished", []);
     expect(p).toContain("ended without completing");
+  });
+
+  it("grounds suggestions in the agent answer", () => {
+    const p = buildSuggestionsPrompt("bonjour", "completed", [], "Bonjour ! Que puis-je faire ?");
+    expect(p).toContain("Agent answered");
+    expect(p).toContain("Que puis-je faire");
+    expect(p).toContain("continue this conversation");
+  });
+
+  it("lists real capabilities to keep suggestions feasible", () => {
+    const p = buildSuggestionsPrompt("bonjour", "completed", [], "Bonjour !", ["exec", "read_file"]);
+    expect(p).toContain("exec, read_file");
+    expect(p).toContain("never suggest the impossible");
+  });
+
+  it("filters out tools without a backend", () => {
+    expect(availableCapabilities(["exec", "list_sandboxes", "expose_port", "read_file"])).toEqual([
+      "exec",
+      "read_file",
+    ]);
   });
 });

@@ -52,10 +52,11 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
 
   let plan: any = null;
   let missionText = "";
+  let lastReply = "";
   let missionCompleted = false;
   const lastResults: string[] = [];
   const emitSuggestions = async (outcome: "completed" | "unfinished"): Promise<void> => {
-    const items = await generateFollowUps(inference, missionText || "(unknown mission)", outcome, lastResults.slice(-3));
+    const items = await generateFollowUps(inference, missionText || "(unknown mission)", outcome, lastResults.slice(-3), lastReply, tools.map((t) => t.name));
     if (items.length === 0) return;
     log(config, "[SUGGESTIONS] What's next?\n" + items.map((s, i) => "  " + (i + 1) + ". " + s).join("\n"));
     emit?.({ type: "suggestions", items });
@@ -108,6 +109,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         emit?.({ type: "message", text: replyText });
         // Direct answers get follow-ups too, grounded in the user input.
         missionText = formatted;
+        lastReply = replyText;
         await emitSuggestions("completed");
         const replyTurn: AgentTurn = { id: ulid(), timestamp: new Date().toISOString(), state: db.getAgentState(), input: formatted, inputSource: "inbox" as any, thinking: replyText, toolCalls: [], tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, costCents: 0 };
         db.runTransaction(() => { db.insertTurn(replyTurn); });
@@ -155,6 +157,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       const routerResult = await inference.chat(messages, { tools: inferenceTools });
 
       const thinking = routerResult.message?.content || routerResult.content || "";
+      if (thinking.trim() !== "") lastReply = thinking.trim().slice(0, 1500);
       const toolCalls = routerResult.toolCalls || [];
 
       const turn: AgentTurn = { id: ulid(), timestamp: new Date().toISOString(), state: db.getAgentState(), input: currentInput?.content, inputSource: currentInput?.source as any, thinking: thinking, toolCalls: [], tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, costCents: 0 };
