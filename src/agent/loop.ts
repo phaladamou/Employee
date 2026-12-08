@@ -19,7 +19,7 @@ import { WorkingMemoryManager } from "../memory/working.js";
 import { MemoryManager } from "../memory/memory-manager.js";
 import { filterRelevantMemories } from "../memory/memory-filter.js";
 import { createPlan, getNextTask, markTaskCompleted, isPlanComplete, cleanMissionText } from "../orchestration/mission-plan.js";
-import { generateFollowUps } from "../orchestration/suggestions.js";
+import { generateClosingSummary, generateFollowUps } from "../orchestration/suggestions.js";
 import type { AgentLoopEventHandler } from "./loop-events.js";
 
 const logger = createLogger("loop");
@@ -200,7 +200,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         });
         lastResults.push(toolName + ": " + (obs.stdout || obs.stderr || "(empty)"));
         if (lastResults.length > 3) lastResults.shift();
-        if (plan && plan.tasks.length > 0) {
+        // Only successful executions advance the plan.
+        if (obs.success && plan && plan.tasks.length > 0) {
           const currentTask = plan.tasks.find((t: any) => !t.completed);
           if (currentTask) {
             markTaskCompleted(plan, currentTask.id, "executed");
@@ -208,26 +209,23 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
             emit?.({ type: "task-completed", description: currentTask.description });
           }
         }
-        const progressEval = evaluateProgress("exit_code: 0 stdout: " + (obs.stdout || ""), currentInput?.content || "");
+        // Feed the real tool result back: without this the next turn is blind.
+        const feedback =
+          "\n\nLast tool result (" + toolName + ", " + (obs.success ? "ok" : "FAILED") + "):\n" +
+          (obs.stdout || obs.stderr || "(empty)");
+        const progressEval = evaluateProgress(obs.stdout || "", currentInput?.content || "", obs.success);
         if (progressEval.objectiveSatisfied && plan && isPlanComplete(plan)) {
-          missionControl.completeMission();
-          log(config, "[MISSION] Mission completed after observation and verification");
-          missionCompleted = true;
-          emit?.({ type: "mission-completed" });
-          // The closing turn's thinking is the closest thing to a final answer.
-          const finalAnswer = (thinking || "").trim().slice(0, 1500);
-          if (finalAnswer !== "") emit?.({ type: "message", text: finalAnswer });
-          await emitSuggestions("completed");
-          running = false;
-          db.setAgentState("sleeping");
-          onStateChange?.("sleeping");
-          emit?.({ type: "state", state: "sleeping" });
+          // Plan done, but never declare victory mid-action: ask for a closing
+          // turn. Another tool call chains on; a text reply finishes the mission.
+          log(config, "[PROGRESS] Plan complete, asking for closing summary...");
+          pendingInput = {
+            content:
+              "All planned tasks are done. Either call another tool to keep working, or reply with your final summary (no tool call) to finish the mission." +
+              feedback,
+            source: "system",
+          };
         } else {
           log(config, "[PROGRESS] Objective not satisfied, continuing...");
-          // Feed the real tool result back: without this the next turn is blind.
-          const feedback =
-            "\n\nLast tool result (" + toolName + ", " + (obs.success ? "ok" : "FAILED") + "):\n" +
-            (obs.stdout || obs.stderr || "(empty)");
           const nextTask = plan ? getNextTask(plan) : null;
           if (nextTask) {
             log(config, "[TASK] " + nextTask.description);
@@ -237,6 +235,19 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
             pendingInput = { content: "Are all tasks completed?" + feedback, source: "system" };
           }
         }
+      } else if (plan && isPlanComplete(plan)) {
+        // Text-only turn on a finished plan: genuine completion with a real answer.
+        missionControl.completeMission();
+        log(config, "[MISSION] Mission completed after observation and verification");
+        missionCompleted = true;
+        emit?.({ type: "mission-completed" });
+        const finalAnswer = (thinking || "").trim().slice(0, 1500);
+        if (finalAnswer !== "") emit?.({ type: "message", text: finalAnswer });
+        await emitSuggestions("completed");
+        running = false;
+        db.setAgentState("sleeping");
+        onStateChange?.("sleeping");
+        emit?.({ type: "state", state: "sleeping" });
       }
 
       db.runTransaction(() => { db.insertTurn(turn); });
@@ -269,7 +280,21 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   }
 
   if (plan && !missionCompleted) {
-    await emitSuggestions("unfinished");
+    if (isPlanComplete(plan)) {
+      // Turns ran out on a finished plan: close with a real summary instead
+      // of leaving the mission hanging.
+      const closing = await generateClosingSummary(inference, missionText, lastResults.slice(-3));
+      missionControl.completeMission();
+      log(config, "[MISSION] Mission completed at loop end with closing summary");
+      emit?.({ type: "mission-completed" });
+      if (closing !== "") {
+        emit?.({ type: "message", text: closing });
+        lastReply = closing;
+      }
+      await emitSuggestions("completed");
+    } else {
+      await emitSuggestions("unfinished");
+    }
   }
 
   const mm = new MemoryManager(db.raw);

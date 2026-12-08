@@ -62,6 +62,37 @@ export function buildSuggestionsPrompt(
   );
 }
 
+/**
+ * One cheap LLM call (no tools) summarizing what was accomplished, used as
+ * the closing answer when turns run out on a finished plan. Never throws.
+ */
+export async function generateClosingSummary(
+  inference: InferenceClient,
+  mission: string,
+  lastResults: string[],
+): Promise<string> {
+  try {
+    const results =
+      lastResults.length > 0 ? lastResults.map((r) => `- ${r.slice(0, 300)}`).join("\n") : "(no tool output)";
+    const messages: ChatMessage[] = [
+      {
+        role: "user",
+        content:
+          `Mission: ${mission.slice(0, 500)}\nRecent tool results:\n${results}\n\n` +
+          `Summarize what was accomplished in 1-2 short sentences, same language as the mission. Plain text, no preamble.`,
+      },
+    ];
+    const res = await inference.chat(messages);
+    const text =
+      (res as { message?: { content?: string }; content?: string }).message?.content ??
+      (res as { content?: string }).content ??
+      "";
+    return text.trim().slice(0, 1000);
+  } catch {
+    return "";
+  }
+}
+
 /** One cheap LLM call (no tools) producing follow-up suggestions. Never throws. */
 export async function generateFollowUps(
   inference: InferenceClient,

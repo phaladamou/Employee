@@ -5,7 +5,15 @@
   confidence: number;
 }
 
-export function evaluateProgress(observation: string, missionDescription: string): ProgressEvaluation {
+export function evaluateProgress(observation: string, missionDescription: string, success: boolean): ProgressEvaluation {
+  if (!success) {
+    return {
+      progress: 10,
+      objectiveSatisfied: false,
+      evidence: "Tool failed",
+      confidence: 0.9,
+    };
+  }
   const missionLower = missionDescription.toLowerCase();
   const obsLower = observation.toLowerCase();
 

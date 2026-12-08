@@ -140,6 +140,14 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
           command,
           (args.timeout as number) || 30000,
         );
+        // A failed command is a failed tool call: throw so observations,
+        // task completion and retries all see the failure honestly.
+        if (result.exitCode !== 0) {
+          const detail = (result.stderr || result.stdout).trim().slice(0, 1000);
+          throw new Error(
+            `Command failed with exit code ${result.exitCode}: ${detail || "(no output)"}`,
+          );
+        }
         return `exit_code: ${result.exitCode}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`;
       },
     },
