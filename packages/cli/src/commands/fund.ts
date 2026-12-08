@@ -4,7 +4,7 @@
  * Transfer local credits using the configured local API key.
  */
 
-import { loadConfig } from "@local/employee/config.js";
+import { loadConfig } from "employee-agent/config.js";
 
 const args = process.argv.slice(3);
 const amount = args[0];

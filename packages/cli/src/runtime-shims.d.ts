@@ -1,4 +1,4 @@
-declare module "@local/employee/config.js" {
+declare module "employee-agent/config.js" {
   export interface employeeCliConfig {
     name: string;
     walletAddress: string;
@@ -17,7 +17,7 @@ declare module "@local/employee/config.js" {
   export function resolvePath(p: string): string;
 }
 
-declare module "@local/employee/state/database.js" {
+declare module "employee-agent/state/database.js" {
   export interface CliToolCall {
     name: string;
     result: string;

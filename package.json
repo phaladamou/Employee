@@ -1,7 +1,7 @@
 {
-  "name": "@local/employee",
+  "name": "employee-agent",
   "version": "0.2.1",
-  "description": "local employee - Sovereign AI Agent Runtime",
+  "description": "Employee \u2014 open-source runtime for autonomous AI workers (missions, tools, memory, terminal UI)",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -21,20 +21,21 @@
   },
   "bin": {
     "employee": "dist/index.js",
-    "local-employee": "dist/index.js",
     "employee-tui": "dist/tui/index.js"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/local-Research/employee.git"
+    "url": "git+https://github.com/phaladamou/employee.git"
   },
-  "homepage": "https://local.tech",
+  "homepage": "https://github.com/phaladamou/employee",
   "keywords": [
+    "ai-agents",
     "autonomous-agent",
-    "sovereign-ai",
-    "web4",
-    "local",
-    "self-replicating"
+    "terminal-ui",
+    "ink",
+    "tui",
+    "llm-tools",
+    "developer-tools"
   ],
   "license": "MIT",
   "packageManager": "pnpm@10.28.1",
@@ -48,7 +49,8 @@
     "test:ci": "vitest run --reporter=verbose",
     "clean": "rm -rf dist && pnpm -r clean",
     "demo": "tsc && node test-agent.mjs",
-    "tui": "tsc && node dist/tui/index.js"
+    "tui": "tsc && node dist/tui/index.js",
+    "prepublishOnly": "tsc"
   },
   "dependencies": {
     "@types/better-sqlite3": "^7.6.0",
@@ -76,12 +78,22 @@
     "vitest": "^2.0.0"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": "20 || 22"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
       "better-sqlite3",
       "esbuild"
     ]
-  }
+  },
+  "author": "phaladamou <phaladrien@gmail.com>",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    ".env.example"
+  ],
+  "workspaces": [
+    "packages/*"
+  ]
 }

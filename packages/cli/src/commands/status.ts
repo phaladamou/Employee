@@ -5,8 +5,8 @@
  */
 
 import chalk from "chalk";
-import { loadConfig, resolvePath } from "@local/employee/config.js";
-import { createDatabase } from "@local/employee/state/database.js";
+import { loadConfig, resolvePath } from "employee-agent/config.js";
+import { createDatabase } from "employee-agent/state/database.js";
 
 const accent = chalk.rgb(131, 127, 255);
 
