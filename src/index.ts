@@ -165,19 +165,21 @@ async function run(): Promise<void> {
     process.exit(1);
   }
 
-  // Get API key from config or env
-  const apiKey = process.env.DEEPSEEK_API_KEY;
+  // Get API key from config or env (any OpenAI-compatible provider)
+  const apiKey = process.env.EMPLOYEE_API_KEY;
   if (!apiKey) {
-    logger.error("No DeepSeek API key found. Set DEEPSEEK_API_KEY env var.");
+    logger.error("No API key found. Set EMPLOYEE_API_KEY env var.");
     process.exit(1);
   }
+  const baseUrl = process.env.EMPLOYEE_BASE_URL || "https://api.deepseek.com/v1";
+  const modelName = process.env.EMPLOYEE_MODEL || "deepseek-chat";
 
   // Initialize database
   const dbPath = resolvePath(config.dbPath);
   const db = createDatabase(dbPath);
 
-  // Create DeepSeek client
-  const inference = createInferenceClient({ apiKey });
+  // Create inference client (provider-agnostic, DeepSeek-compatible default)
+  const inference = createInferenceClient({ apiKey, baseUrl, defaultModel: modelName });
 
   // Create identity (local, no wallet)
   const identity: EmployeeIdentity = {
@@ -221,11 +223,11 @@ async function run(): Promise<void> {
   // Main Run Loop
   while (true) {
     try {
-      // Same provider endpoints as the inference client above (DeepSeek default).
+      // Same provider endpoints as the inference client above.
       const local = createlocalClient({
-        inferenceBaseUrl: "https://api.deepseek.com/v1",
+        inferenceBaseUrl: baseUrl,
         inferenceApiKey: apiKey,
-        inferenceProvider: "deepseek",
+        inferenceProvider: process.env.EMPLOYEE_PROVIDER || "custom",
       });
       await runAgentLoop({
         local,

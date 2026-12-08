@@ -11,12 +11,12 @@ import path from "path";
 
 StructuredLogger.setSink(prettySink);
 
-const apiKey = process.env.EMPLOYEE_API_KEY ?? process.env.DEEPSEEK_API_KEY;
+const apiKey = process.env.EMPLOYEE_API_KEY;
 const baseUrl = process.env.EMPLOYEE_BASE_URL ?? "https://api.deepseek.com/v1";
 const modelName = process.env.EMPLOYEE_MODEL ?? "deepseek-chat";
 if (!apiKey) {
   console.warn(
-    "No EMPLOYEE_API_KEY (or DEEPSEEK_API_KEY) found (env or .env file): running without live inference."
+    "No EMPLOYEE_API_KEY found (env or .env file): running without live inference."
   );
 }
 const dbPath = path.join(os.homedir(), ".employee", "employee.db");
