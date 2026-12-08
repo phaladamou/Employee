@@ -1,23 +1,91 @@
+/** Normalize for matching: lowercase, accents stripped, punctuation spaced. */
+function norm(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[Ì€-Í¯]/g, "")
+    .replace(/[^a-z0-9\s:]/g, " ");
+}
+
+const MISSION_WORDS = [
+  "mission",
+  "analyse",
+  "analyze",
+  "cree",
+  "create",
+  "ecris",
+  "ecrire",
+  "write",
+  "inspecte",
+  "inspect",
+  "explore",
+  "corrige",
+  "corriger",
+  "fix",
+  "cherche",
+  "chercher",
+  "search",
+  "find",
+  "trouve",
+  "trouver",
+  "liste",
+  "lister",
+  "list",
+  "montre",
+  "montrer",
+  "show",
+  "compte",
+  "compter",
+  "count",
+  "resume",
+  "summarize",
+  "summary",
+];
+
+const MISSION_RE = new RegExp(`\\b(?:${MISSION_WORDS.join("|")})\\b`);
+
+const SMALLTALK_PATTERNS = [
+  "bonjour",
+  "salut",
+  "coucou",
+  "hello",
+  "bonsoir",
+  "bonne journee",
+  "bonne soiree",
+  "merci",
+  "thanks",
+  "thank you",
+  "thx",
+  "au revoir",
+  "aurevoir",
+  "adieu",
+  "bye",
+  "goodbye",
+  "a bientot",
+  "a plus",
+  "ca va",
+  "comment vas",
+  "comment allez",
+  "tu vas bien",
+  "vous allez bien",
+  "la forme",
+  "how are you",
+  "how is it going",
+];
+
+/** True when the input carries an action intent (mission), regardless of smalltalk. */
+export function hasActionIntent(content: string): boolean {
+  return MISSION_RE.test(norm(content));
+}
+
 export function classifyInput(content: string): "conversation" | "mission" {
-  const lower = content.toLowerCase();
-  
-  // Détection de mission
-  if (
-    lower.includes("mission:") ||
-    lower.includes("analyse") ||
-    lower.includes("analyze") ||
-    lower.includes("crée") ||
-    lower.includes("create") ||
-    lower.includes("écris") ||
-    lower.includes("write") ||
-    lower.includes("inspecte") ||
-    lower.includes("inspect") ||
-    lower.includes("explore") ||
-    lower.includes("corrige") ||
-    lower.includes("fix")
-  ) {
-    return "mission";
-  }
-  
-  return "conversation";
+  return hasActionIntent(content) ? "mission" : "conversation";
+}
+
+/** True for greetings / thanks / farewells / how-are-you with no action intent. */
+export function isSmallTalk(content: string): boolean {
+  const n = ` ${norm(content)} `;
+  if (hasActionIntent(content)) return false;
+  if (/\bhi\b/.test(n) || /\bhey\b/.test(n)) return true;
+  return SMALLTALK_PATTERNS.some((p) => n.includes(` ${p} `));
 }

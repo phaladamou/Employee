@@ -13,7 +13,7 @@ import { createLogger } from "../observability/logger.js";
 import { MissionControl } from "../orchestration/mission-control.js";
 import { createObservation, formatObservation } from "../orchestration/observation.js";
 import { evaluateProgress } from "../orchestration/progress-evaluator.js";
-import { classifyInput } from "../orchestration/mission-classifier.js";
+import { classifyInput, isSmallTalk } from "../orchestration/mission-classifier.js";
 import type { Goal } from "../orchestration/task-graph.js";
 import { WorkingMemoryManager } from "../memory/working.js";
 import { MemoryManager } from "../memory/memory-manager.js";
@@ -86,7 +86,31 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       missionText = formatted;
       pendingInput = { content: formatted, source: "inbox" };
     } else {
-      pendingInput = { content: formatted, source: "inbox" };
+      // Same unified loop: without action intent, answer once in plain text.
+      // No plan, no tools, no internal chatter.
+      const flavor = isSmallTalk(formatted) ? "smalltalk" : "conversation";
+      const directive =
+        flavor === "smalltalk"
+          ? "\n\n(Reply briefly in the same language as the user. Plain text, no tools.)"
+          : "\n\n(Answer directly in the same language as the user. No tools are available; if an action is needed, say what to ask for.)";
+      const replySystem = buildSystemPrompt({ identity, config, state: db.getAgentState(), db, tools: [], skills, isFirstRun: false });
+      const replyMessages = buildContextMessages(replySystem, [], { content: formatted + directive, source: "inbox" });
+      try {
+        const replyRes = await inference.chat(replyMessages);
+        const replyText = (replyRes.message?.content || replyRes.content || "").trim().slice(0, 1500) || "(no reply)";
+        log(config, "[REPLY] " + replyText.slice(0, 200));
+        emit?.({ type: "message", text: replyText });
+        const replyTurn: AgentTurn = { id: ulid(), timestamp: new Date().toISOString(), state: db.getAgentState(), input: formatted, inputSource: "inbox" as any, thinking: replyText, toolCalls: [], tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, costCents: 0 };
+        db.runTransaction(() => { db.insertTurn(replyTurn); });
+      } catch (err: any) {
+        emit?.({ type: "error", message: String(err?.message || err).slice(0, 300) });
+      }
+      markInboxProcessed(db.raw, initialMessages.map((m) => m.id));
+      db.setAgentState("sleeping");
+      onStateChange?.("sleeping");
+      emit?.({ type: "state", state: "sleeping" });
+      log(config, "[LOOP END] Agent loop finished.");
+      return;
     }
   } else {
     pendingInput = { content: "wakeup", source: "wakeup" };
@@ -178,6 +202,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           log(config, "[MISSION] Mission completed after observation and verification");
           missionCompleted = true;
           emit?.({ type: "mission-completed" });
+          // The closing turn's thinking is the closest thing to a final answer.
+          const finalAnswer = (thinking || "").trim().slice(0, 1500);
+          if (finalAnswer !== "") emit?.({ type: "message", text: finalAnswer });
           await emitSuggestions("completed");
           running = false;
           db.setAgentState("sleeping");
