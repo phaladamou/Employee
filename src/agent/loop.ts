@@ -3,7 +3,7 @@ import path from "node:path";
 import type { EmployeeIdentity, EmployeeConfig, EmployeeDatabase, localClient, InferenceClient, AgentState, AgentTurn, Skill } from "../types.js";
 import { buildSystemPrompt } from "./system-prompt.js";
 import { buildContextMessages } from "./context.js";
-import { createBuiltinTools, toolsToInferenceFormat } from "./tools.js";
+import { createBuiltinTools, toolsToInferenceFormat, executeTool } from "./tools.js";
 import { claimInboxMessages, markInboxProcessed } from "../state/database.js";
 import { ulid } from "ulid";
 import { MemoryRetriever } from "../memory/retrieval.js";
@@ -34,7 +34,7 @@ export interface AgentLoopOptions {
 }
 
 export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
-  const { identity, config, db, inference, skills, onStateChange, onTurnComplete } = options;
+  const { identity, config, db, local, inference, skills, onStateChange, onTurnComplete } = options;
   const tools = createBuiltinTools(identity.sandboxId);
   const missionControl = new MissionControl(db.raw);
 
@@ -104,11 +104,32 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       const turn: AgentTurn = { id: ulid(), timestamp: new Date().toISOString(), state: db.getAgentState(), input: currentInput?.content, inputSource: currentInput?.source as any, thinking: thinking, toolCalls: [], tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, costCents: 0 };
 
       if (toolCalls.length > 0) {
-        const toolName = toolCalls[0].function?.name || toolCalls[0].name || "unknown";
-        log(config, "[TOOL] " + toolName);
+        const call = toolCalls[0];
+        const toolName = call.function?.name || call.name || "unknown";
+        let callArgs: Record<string, unknown> = {};
+        try {
+          const parsed: unknown = JSON.parse(call.function?.arguments || "{}");
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            callArgs = parsed as Record<string, unknown>;
+          }
+        } catch {
+          callArgs = {};
+        }
+        log(config, "[TOOL] " + toolName + " " + JSON.stringify(callArgs).slice(0, 200));
         missionControl.reportToolExecuted();
+        const callResult = await executeTool(toolName, callArgs, tools, {
+          identity, config, db, local, inference,
+        } as any);
+        const obs = callResult.error
+          ? createObservation(toolName, false, {
+              stderr: String(callResult.error).slice(0, 2000),
+              durationMs: callResult.durationMs,
+            })
+          : createObservation(toolName, true, {
+              stdout: String(callResult.result).slice(0, 4000),
+              durationMs: callResult.durationMs,
+            });
         missionControl.recordObservation("Tool: " + toolName + " executed");
-        const obs = createObservation(toolName, true, { stdout: "command sent", durationMs: 0 });
         log(config, formatObservation(obs));
         if (plan && plan.tasks.length > 0) {
           const currentTask = plan.tasks.find((t: any) => !t.completed);
@@ -126,13 +147,17 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           onStateChange?.("sleeping");
         } else {
           log(config, "[PROGRESS] Objective not satisfied, continuing...");
+          // Feed the real tool result back: without this the next turn is blind.
+          const feedback =
+            "\n\nLast tool result (" + toolName + ", " + (obs.success ? "ok" : "FAILED") + "):\n" +
+            (obs.stdout || obs.stderr || "(empty)");
           const nextTask = plan ? getNextTask(plan) : null;
           if (nextTask) {
             log(config, "[TASK] " + nextTask.description);
-            pendingInput = { content: "Next task: " + nextTask.description, source: "system" };
+            pendingInput = { content: "Next task: " + nextTask.description + feedback, source: "system" };
           } else {
             log(config, "[TASK] No remaining tasks");
-            pendingInput = { content: "Are all tasks completed?", source: "system" };
+            pendingInput = { content: "Are all tasks completed?" + feedback, source: "system" };
           }
         }
       }

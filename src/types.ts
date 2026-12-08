@@ -139,6 +139,7 @@ export interface EmployeeTool {
   parameters: Record<string, unknown>;
   riskLevel: RiskLevel;
   category: ToolCategory;
+  execute: (args: Record<string, unknown>, ctx: ToolContext) => Promise<string>;
 }
 
 export interface ToolContext {
