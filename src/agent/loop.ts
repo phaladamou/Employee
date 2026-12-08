@@ -106,6 +106,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         const replyText = (replyRes.message?.content || replyRes.content || "").trim().slice(0, 1500) || "(no reply)";
         log(config, "[REPLY] " + replyText.slice(0, 200));
         emit?.({ type: "message", text: replyText });
+        // Direct answers get follow-ups too, grounded in the user input.
+        missionText = formatted;
+        await emitSuggestions("completed");
         const replyTurn: AgentTurn = { id: ulid(), timestamp: new Date().toISOString(), state: db.getAgentState(), input: formatted, inputSource: "inbox" as any, thinking: replyText, toolCalls: [], tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, costCents: 0 };
         db.runTransaction(() => { db.insertTurn(replyTurn); });
       } catch (err: any) {
