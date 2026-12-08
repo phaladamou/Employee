@@ -1,0 +1,14 @@
+/** Events emitted by the agent loop for UI layers (TUI, web, ...). */
+
+export type AgentLoopEvent =
+  | { type: "state"; state: string }
+  | { type: "mission-start"; mission: string; planTasks: string[] }
+  | { type: "thought"; text: string }
+  | { type: "tool"; name: string; args: Record<string, unknown> }
+  | { type: "observation"; tool: string; success: boolean; output: string; durationMs: number }
+  | { type: "task-completed"; description: string }
+  | { type: "mission-completed" }
+  | { type: "suggestions"; items: string[] }
+  | { type: "error"; message: string };
+
+export type AgentLoopEventHandler = (event: AgentLoopEvent) => void;

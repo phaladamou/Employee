@@ -20,6 +20,7 @@ import { MemoryManager } from "../memory/memory-manager.js";
 import { filterRelevantMemories } from "../memory/memory-filter.js";
 import { createPlan, getNextTask, markTaskCompleted, isPlanComplete } from "../orchestration/mission-plan.js";
 import { generateFollowUps } from "../orchestration/suggestions.js";
+import type { AgentLoopEventHandler } from "./loop-events.js";
 
 const logger = createLogger("loop");
 
@@ -32,17 +33,21 @@ export interface AgentLoopOptions {
   skills?: Skill[];
   onStateChange?: (state: AgentState) => void;
   onTurnComplete?: (turn: AgentTurn) => void;
+  onEvent?: AgentLoopEventHandler;
 }
 
 export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   const { identity, config, db, local, inference, skills, onStateChange, onTurnComplete } = options;
+  const emit = options.onEvent;
   const tools = createBuiltinTools(identity.sandboxId);
   const missionControl = new MissionControl(db.raw);
 
   db.setAgentState("waking");
   onStateChange?.("waking");
+  emit?.({ type: "state", state: "waking" });
   db.setAgentState("running");
   onStateChange?.("running");
+  emit?.({ type: "state", state: "running" });
   log(config, "[WAKE UP] " + config.name + " is alive.");
 
   let plan: any = null;
@@ -53,6 +58,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
     const items = await generateFollowUps(inference, missionText || "(unknown mission)", outcome, lastResults.slice(-3));
     if (items.length === 0) return;
     log(config, "[SUGGESTIONS] What's next?\n" + items.map((s, i) => "  " + (i + 1) + ". " + s).join("\n"));
+    emit?.({ type: "suggestions", items });
     try {
       const wm = new WorkingMemoryManager(db.raw);
       wm.add({ sessionId: "default", content: "Follow-up suggestions: " + items.join(" | "), contentType: "note", priority: 0.5 });
@@ -73,6 +79,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       log(config, "[MISSION CONTROL] Mission started: " + goal.id);
       plan = createPlan(goal.id, goal.description);
       log(config, "[PLAN] Plan created with " + plan.tasks.length + " tasks");
+      emit?.({ type: "mission-start", mission: formatted, planTasks: plan.tasks.map((t: any) => t.description) });
       const wm = new WorkingMemoryManager(db.raw);
       wm.add({ sessionId: "default", content: "Mission: " + goal.title, contentType: "goal", priority: 1.0 });
       log(config, "[MEMORY] Mission added to working memory");
@@ -132,6 +139,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           callArgs = {};
         }
         log(config, "[TOOL] " + toolName + " " + JSON.stringify(callArgs).slice(0, 200));
+        emit?.({ type: "tool", name: toolName, args: callArgs });
         missionControl.reportToolExecuted();
         const callResult = await executeTool(toolName, callArgs, tools, {
           identity, config, db, local, inference,
@@ -147,6 +155,13 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
             });
         missionControl.recordObservation("Tool: " + toolName + " executed");
         log(config, formatObservation(obs));
+        emit?.({
+          type: "observation",
+          tool: toolName,
+          success: obs.success,
+          output: (obs.stdout || obs.stderr || "(empty)").slice(0, 2000),
+          durationMs: obs.durationMs || 0,
+        });
         lastResults.push(toolName + ": " + (obs.stdout || obs.stderr || "(empty)"));
         if (lastResults.length > 3) lastResults.shift();
         if (plan && plan.tasks.length > 0) {
@@ -154,6 +169,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           if (currentTask) {
             markTaskCompleted(plan, currentTask.id, "executed");
             log(config, "[TASK COMPLETED] " + currentTask.description);
+            emit?.({ type: "task-completed", description: currentTask.description });
           }
         }
         const progressEval = evaluateProgress("exit_code: 0 stdout: " + (obs.stdout || ""), currentInput?.content || "");
@@ -161,10 +177,12 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           missionControl.completeMission();
           log(config, "[MISSION] Mission completed after observation and verification");
           missionCompleted = true;
+          emit?.({ type: "mission-completed" });
           await emitSuggestions("completed");
           running = false;
           db.setAgentState("sleeping");
           onStateChange?.("sleeping");
+          emit?.({ type: "state", state: "sleeping" });
         } else {
           log(config, "[PROGRESS] Objective not satisfied, continuing...");
           // Feed the real tool result back: without this the next turn is blind.
@@ -185,14 +203,22 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       db.runTransaction(() => { db.insertTurn(turn); });
       onTurnComplete?.(turn);
 
-      if (thinking) log(config, "[THOUGHT] " + thinking.slice(0, 200));
+      if (thinking) {
+        log(config, "[THOUGHT] " + thinking.slice(0, 200));
+        emit?.({ type: "thought", text: thinking.slice(0, 500) });
+      }
 
       maxTurns--;
       consecutiveErrors = 0;
     } catch (err: any) {
       consecutiveErrors++;
       log(config, "[ERROR] Turn failed: " + err.message);
-      if (consecutiveErrors >= 5) { running = false; db.setAgentState("sleeping"); }
+      emit?.({ type: "error", message: String(err.message).slice(0, 300) });
+      if (consecutiveErrors >= 5) {
+        running = false;
+        db.setAgentState("sleeping");
+        emit?.({ type: "state", state: "sleeping" });
+      }
     }
   }
 
@@ -200,6 +226,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
     log(config, "[MAX TURNS] Maximum turns reached");
     db.setAgentState("sleeping");
     onStateChange?.("sleeping");
+    emit?.({ type: "state", state: "sleeping" });
   }
 
   if (plan && !missionCompleted) {
