@@ -29,6 +29,14 @@ The goal is not another chatbot. It's a worker you can brief and leave alone.
 
 Prerequisites: Node.js 20 or 22.
 
+One command (installs `employee` and `employee-tui` to `~/.local/bin`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/phaladamou/employee/main/install.sh | bash
+```
+
+Or manually:
+
 ```bash
 git clone https://github.com/phaladamou/employee.git
 cd employee
