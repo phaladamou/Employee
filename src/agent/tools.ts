@@ -1291,10 +1291,11 @@ Model: ${ctx.inference.getDefaultModel()}
         );
         const networkName = (args.network as string) || "mainnet";
         const walletAccount = ctx.identity.account as string;
+        let preflightOwned: number | null = null;
         if (networkName === "mainnet" && isEvmAddress(walletAccount)) {
-          const owned = await onChainAgentCount(walletAccount, ctx.config.rpcUrl);
-          if (owned > 0) {
-            return `Already registered on-chain! This wallet owns ${owned} agent(s) in the ERC-8004 Identity Registry. Use update_agent_card to update your agent URI instead of creating a new registration.`;
+          preflightOwned = await onChainAgentCount(walletAccount, ctx.config.rpcUrl);
+          if (preflightOwned > 0) {
+            return `Already registered on-chain! This wallet owns ${preflightOwned} agent(s) in the ERC-8004 Identity Registry. Use update_agent_card to update your agent URI instead of creating a new registration.`;
           }
         }
         // Phase 3.2: registerAgent now includes preflight gas check
@@ -1310,6 +1311,13 @@ Model: ${ctx.inference.getDefaultModel()}
         } catch (err: any) {
           if (err.message?.includes("Insufficient ETH")) {
             return `Registration failed: ${err.message}. Please fund your wallet with ETH for gas.`;
+          }
+          if (err.message?.includes("funded wallet signer")) {
+            const availability =
+              preflightOwned === 0
+                ? "This wallet is not registered on-chain yet (available)."
+                : "On-chain availability unknown (no preflight for this network/account).";
+            return `${availability} Registration needs a funded wallet signer, which this runtime does not manage. Configure signing externally to register.`;
           }
           throw err;
         }
