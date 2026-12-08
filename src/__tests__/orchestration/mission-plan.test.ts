@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cleanMissionText, createPlan } from "../../orchestration/mission-plan.js";
+import { buildConfirmPrompt, cleanMissionText, createPlan } from "../../orchestration/mission-plan.js";
 
 describe("cleanMissionText", () => {
   it("strips the inbox framing prefix", () => {
@@ -21,5 +21,13 @@ describe("createPlan", () => {
     const plan = createPlan("g", "[Message from operator]: Peux-tu me montrer X ?");
     expect(plan.tasks).toHaveLength(1);
     expect(plan.tasks[0].description).toBe("Peux-tu me montrer X ?");
+  });
+});
+
+describe("buildConfirmPrompt", () => {
+  it("forbids busywork and demands honest blockers", () => {
+    const p = buildConfirmPrompt();
+    expect(p).toContain("directly serves the mission");
+    expect(p).toContain("do NOT do unrelated work");
   });
 });

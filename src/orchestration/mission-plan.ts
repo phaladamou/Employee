@@ -13,6 +13,15 @@ export interface MissionPlan {
   currentTaskIndex: number;
 }
 
+/** Prompt used when the plan is done: only mission-serving tools may chain on. */
+export function buildConfirmPrompt(): string {
+  return (
+    "All planned tasks are done. Either call another tool to keep working, or reply with your final summary (no tool call) to finish the mission. " +
+    "If you are blocked (missing key, credential, or backend), do NOT do unrelated work: reply now describing the blocker so the mission closes honestly. " +
+    "Only call another tool if it directly serves the mission goal — never call memory, goals, or status tools just to look busy."
+  );
+}
+
 /** Strip transport framing ("[Message from X]: ") for display-facing text. */
 export function cleanMissionText(formatted: string): string {
   return formatted

@@ -19,33 +19,33 @@ export function evaluateProgress(observation: string, missionDescription: string
 
   // Détecter si la mission demande un comptage
   const wantsCount = missionLower.includes("compte") || missionLower.includes("count") || missionLower.includes("nombre");
-  
-  // Extraire un nombre de l'observation
-  const numberMatch = obsLower.match(/\d+/);
-  const foundNumber = numberMatch ? parseInt(numberMatch[0]) : null;
 
-  if (wantsCount && foundNumber !== null) {
+  if (wantsCount) {
+    // Extraire un nombre de l'observation
+    const numberMatch = obsLower.match(/\d+/);
+    const foundNumber = numberMatch ? parseInt(numberMatch[0]) : null;
+    if (foundNumber !== null) {
+      return {
+        progress: 100,
+        objectiveSatisfied: true,
+        evidence: "Count found: " + foundNumber,
+        confidence: 0.95,
+      };
+    }
     return {
-      progress: 100,
-      objectiveSatisfied: true,
-      evidence: "Count found: " + foundNumber,
-      confidence: 0.95,
+      progress: 30,
+      objectiveSatisfied: false,
+      evidence: "No count yet",
+      confidence: 0.3,
     };
   }
 
-  if (obsLower.includes("success") || obsLower.includes("exit_code: 0")) {
-    return {
-      progress: 80,
-      objectiveSatisfied: true,
-      evidence: "Tool succeeded",
-      confidence: 0.8,
-    };
-  }
-
+  // A successful tool call is progress by definition; keyword matching on
+  // output text ("success", "exit_code") misses most tools entirely.
   return {
-    progress: 30,
-    objectiveSatisfied: false,
-    evidence: "Insufficient evidence",
-    confidence: 0.3,
+    progress: 80,
+    objectiveSatisfied: true,
+    evidence: "Tool succeeded",
+    confidence: 0.8,
   };
 }

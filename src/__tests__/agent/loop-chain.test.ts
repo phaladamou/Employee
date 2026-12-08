@@ -87,7 +87,7 @@ describe("runAgentLoop chaining", () => {
     }
   });
 
-  it("closes with a summary when turns run out on a finished plan", async () => {
+  it("caps post-plan chaining then closes with a summary", async () => {
     const db = createDatabase(tempDbPath());
     try {
       let execCalls = 0;
@@ -101,8 +101,6 @@ describe("runAgentLoop chaining", () => {
         toolTurn("exec", { command: "echo 1" }, "One."),
         toolTurn("exec", { command: "echo 2" }, "Two."),
         toolTurn("exec", { command: "echo 3" }, "Three."),
-        toolTurn("exec", { command: "echo 4" }, "Four."),
-        toolTurn("exec", { command: "echo 5" }, "Five."),
         textTurn("Closing summary here."),
         textTurn("1. A\n2. B\n3. C"), // suggestions call
       ]);
@@ -124,7 +122,8 @@ describe("runAgentLoop chaining", () => {
         skills: [],
         onEvent: (e) => events.push(e),
       });
-      expect(execCalls).toBe(5);
+      // 1 plan tool + 2 extra chained tools, then forced honest close.
+      expect(execCalls).toBe(3);
       expect(events.some((e) => e.type === "mission-completed")).toBe(true);
       const msg = events.find((e) => e.type === "message");
       expect(msg?.type === "message" ? msg.text : "").toContain("Closing summary");

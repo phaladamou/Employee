@@ -8,9 +8,9 @@ describe("evaluateProgress", () => {
     expect(r.objectiveSatisfied).toBe(false);
   });
 
-  it("satisfies on success markers", () => {
+  it("satisfies on any successful tool", () => {
     expect(evaluateProgress("exit_code: 0\nstdout: hi", "do anything", true).objectiveSatisfied).toBe(true);
-    expect(evaluateProgress("operation success", "do anything", true).objectiveSatisfied).toBe(true);
+    expect(evaluateProgress("anything at all", "do anything", true).objectiveSatisfied).toBe(true);
   });
 
   it("satisfies count missions when a number appears", () => {
@@ -19,8 +19,9 @@ describe("evaluateProgress", () => {
     expect(r.evidence).toContain("42");
   });
 
-  it("stays unsatisfied without evidence", () => {
-    const r = evaluateProgress("nothing here", "do anything", true);
+  it("holds count missions until a number appears", () => {
+    const r = evaluateProgress("no digits here", "count the files", true);
     expect(r.objectiveSatisfied).toBe(false);
+    expect(r.evidence).toContain("No count yet");
   });
 });

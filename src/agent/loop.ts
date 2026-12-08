@@ -18,7 +18,7 @@ import type { Goal } from "../orchestration/task-graph.js";
 import { WorkingMemoryManager } from "../memory/working.js";
 import { MemoryManager } from "../memory/memory-manager.js";
 import { filterRelevantMemories } from "../memory/memory-filter.js";
-import { createPlan, getNextTask, markTaskCompleted, isPlanComplete, cleanMissionText } from "../orchestration/mission-plan.js";
+import { createPlan, getNextTask, markTaskCompleted, isPlanComplete, cleanMissionText, buildConfirmPrompt } from "../orchestration/mission-plan.js";
 import { generateClosingSummary, generateFollowUps } from "../orchestration/suggestions.js";
 import type { AgentLoopEventHandler } from "./loop-events.js";
 
@@ -53,6 +53,23 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let plan: any = null;
   let missionText = "";
   let lastReply = "";
+  let postPlanTools = 0;
+  const closeMissionWithSummary = async (): Promise<void> => {
+    const closing = await generateClosingSummary(inference, missionText, lastResults.slice(-5));
+    missionControl.completeMission();
+    log(config, "[MISSION] Mission completed with closing summary");
+    missionCompleted = true;
+    emit?.({ type: "mission-completed" });
+    if (closing !== "") {
+      emit?.({ type: "message", text: closing });
+      lastReply = closing;
+    }
+    await emitSuggestions("completed");
+    running = false;
+    db.setAgentState("sleeping");
+    onStateChange?.("sleeping");
+    emit?.({ type: "state", state: "sleeping" });
+  };
   let missionCompleted = false;
   const lastResults: string[] = [];
   const emitSuggestions = async (outcome: "completed" | "unfinished"): Promise<void> => {
@@ -199,7 +216,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           durationMs: obs.durationMs || 0,
         });
         lastResults.push(toolName + ": " + (obs.stdout || obs.stderr || "(empty)"));
-        if (lastResults.length > 3) lastResults.shift();
+        if (lastResults.length > 5) lastResults.shift();
         // Only successful executions advance the plan.
         if (obs.success && plan && plan.tasks.length > 0) {
           const currentTask = plan.tasks.find((t: any) => !t.completed);
@@ -215,16 +232,18 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           (obs.stdout || obs.stderr || "(empty)");
         const progressEval = evaluateProgress(obs.stdout || "", currentInput?.content || "", obs.success);
         if (progressEval.objectiveSatisfied && plan && isPlanComplete(plan)) {
-          // Plan done, but never declare victory mid-action: ask for a closing
-          // turn. Another tool call chains on; a text reply finishes the mission.
-          log(config, "[PROGRESS] Plan complete, asking for closing summary...");
-          pendingInput = {
-            content:
-              "All planned tasks are done. Either call another tool to keep working, or reply with your final summary (no tool call) to finish the mission. " +
-              "If you are blocked (missing key, credential, or backend), do NOT do unrelated work: reply now describing the blocker so the mission closes honestly." +
-              feedback,
-            source: "system",
-          };
+          // Plan done: allow a couple of extra chained tools, then force an
+          // honest close instead of busywork until max turns.
+          if (postPlanTools >= 2) {
+            await closeMissionWithSummary();
+          } else {
+            postPlanTools += 1;
+            log(config, "[PROGRESS] Plan complete, asking for closing summary...");
+            pendingInput = {
+              content: buildConfirmPrompt() + feedback,
+              source: "system",
+            };
+          }
         } else {
           log(config, "[PROGRESS] Objective not satisfied, continuing...");
           const nextTask = plan ? getNextTask(plan) : null;
@@ -284,15 +303,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
     if (isPlanComplete(plan)) {
       // Turns ran out on a finished plan: close with a real summary instead
       // of leaving the mission hanging.
-      const closing = await generateClosingSummary(inference, missionText, lastResults.slice(-3));
-      missionControl.completeMission();
-      log(config, "[MISSION] Mission completed at loop end with closing summary");
-      emit?.({ type: "mission-completed" });
-      if (closing !== "") {
-        emit?.({ type: "message", text: closing });
-        lastReply = closing;
-      }
-      await emitSuggestions("completed");
+      await closeMissionWithSummary();
     } else {
       await emitSuggestions("unfinished");
     }
