@@ -75,6 +75,28 @@ function stripAntiPatterns(normalized: string): string {
   return out;
 }
 
+/** Research questions are missions: answering needs tools, not chatter. */
+const RESEARCH_PATTERNS = [
+  "qui est",
+  "qui sont",
+  "qu est ce que",
+  "qu est ce qu",
+  "c est quoi",
+  "what is",
+  "who is",
+  "que sais tu",
+  "parle moi de",
+  "tell me about",
+  "renseigne",
+];
+
+/** ...unless the question is about the agent itself. */
+const SELF_QUESTION_RE =
+  /qui es tu|ton nom|your name|who are you|c est quoi ton|presente toi|qui etes vous|comment tu t appelles|what is your name|de toi|about yourself/;
+
+/** Typo-tolerant roots: "xcherxcher" and "recherche" both mean search. */
+const SEARCH_ROOTS = ["cherch"];
+
 const MISSION_RE = new RegExp(`\\b(?:${MISSION_WORDS.join("|")})\\b`);
 
 const SMALLTALK_PATTERNS = [
@@ -108,7 +130,12 @@ const SMALLTALK_PATTERNS = [
 
 /** True when the input carries an action intent (mission), regardless of smalltalk. */
 export function hasActionIntent(content: string): boolean {
-  return MISSION_RE.test(stripAntiPatterns(norm(content)));
+  const n = stripAntiPatterns(norm(content));
+  const padded = ` ${n} `;
+  if (SELF_QUESTION_RE.test(n)) return false;
+  if (RESEARCH_PATTERNS.some((p) => padded.includes(` ${p} `))) return true;
+  if (SEARCH_ROOTS.some((r) => n.includes(r))) return true;
+  return MISSION_RE.test(n);
 }
 
 export function classifyInput(content: string): "conversation" | "mission" {

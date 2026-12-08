@@ -39,6 +39,14 @@ export interface AgentLoopOptions {
 export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   const { identity, config, db, local, inference, skills, onStateChange, onTurnComplete } = options;
   const emit = options.onEvent;
+  // Recent conversation turns give missions their topic ("it", "him", ...).
+  const recentTurns = (): AgentTurn[] => {
+    try {
+      return db.getRecentTurns(6);
+    } catch {
+      return [];
+    }
+  };
   const tools = createBuiltinTools(identity.sandboxId);
   const missionControl = new MissionControl(db.raw);
 
@@ -111,8 +119,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         flavor === "smalltalk"
           ? "\n\n(Reply briefly in the same language as the user. Plain text, no tools.)"
           : "\n\n(Answer directly in the same language as the user. You cannot call tools in THIS reply, but tools exist in mission mode: if the user wants an action performed, tell them the exact mission sentence to ask for.)";
-      const replySystem = buildSystemPrompt({ identity, config, state: db.getAgentState(), db, tools: [], skills, isFirstRun: false });
-      const replyMessages = buildContextMessages(replySystem, [], { content: formatted + directive, source: "inbox" });
+      // Real tool list (so it knows what exists) but no tool calls in this reply.
+      const replySystem = buildSystemPrompt({ identity, config, state: db.getAgentState(), db, tools, skills, isFirstRun: false });
+      const replyMessages = buildContextMessages(replySystem, recentTurns(), { content: formatted + directive, source: "inbox" });
       try {
         // Stream when the client supports it so UIs render tokens live.
         const replyRes =
@@ -163,7 +172,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         }
       } catch { }
 
-      let messages = buildContextMessages(systemPrompt, [], pendingInput);
+      let messages = buildContextMessages(systemPrompt, recentTurns(), pendingInput);
       if (memoryBlock) messages.splice(1, 0, { role: "system", content: memoryBlock });
 
       const currentInput = pendingInput;

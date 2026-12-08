@@ -51,6 +51,27 @@ describe("classifyInput", () => {
     expect(classifyInput("Qu'est-ce que tu fais en ce moment ?")).toBe("conversation");
     expect(classifyInput("what are you doing?")).toBe("conversation");
   });
+
+  it("routes research questions as missions", () => {
+    expect(classifyInput("Qui est Sigil Wen ?")).toBe("mission");
+    expect(classifyInput("Who is Satoshi?")).toBe("mission");
+    expect(classifyInput("Qu'est-ce que ERC-8004 ?")).toBe("mission");
+    expect(classifyInput("C'est quoi Ink React ?")).toBe("mission");
+    expect(classifyInput("Parle-moi de Sigil Wen")).toBe("mission");
+    expect(classifyInput("Recherche des informations sur X et résume")).toBe("mission");
+  });
+
+  it("keeps self-knowledge questions conversational", () => {
+    expect(classifyInput("Qui es-tu ?")).toBe("conversation");
+    expect(classifyInput("C'est quoi ton nom ?")).toBe("conversation");
+    expect(classifyInput("Parle-moi de toi")).toBe("conversation");
+    expect(classifyInput("Who are you?")).toBe("conversation");
+  });
+
+  it("routes search nouns as missions", () => {
+    expect(classifyInput("Fais une recherche sur X")).toBe("mission");
+    expect(classifyInput("Lance une recherche web")).toBe("mission");
+  });
 });
 
 describe("isSmallTalk", () => {
