@@ -47,9 +47,49 @@ describe("TUI App", () => {
     await tick();
     const frame = lastFrame() ?? "";
     expect(frame).toContain("Count files");
-    expect(frame).toContain("I will count");
+    // Thoughts are hidden by default (anti-yapping).
+    expect(frame).not.toContain("I will count");
     expect(frame).toContain("exec");
     expect(frame).toContain("Mission completed");
+    unmount();
+  });
+
+  it("hides thoughts by default and reveals them with Ctrl+V", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("Do X");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    runner.calls[0].onEvent({ type: "thought", text: "secret internal monologue" });
+    await tick();
+    expect(lastFrame() ?? "").not.toContain("secret internal monologue");
+    stdin.write("\x16"); // Ctrl+V
+    await tick();
+    expect(lastFrame() ?? "").toContain("secret internal monologue");
+    stdin.write("\x16");
+    await tick();
+    expect(lastFrame() ?? "").not.toContain("secret internal monologue");
+    unmount();
+  });
+
+  it("renders agent answers and offers verbose in the menu", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("hi");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    runner.calls[0].onEvent({ type: "message", text: "Hello to you" });
+    await tick();
+    expect(lastFrame() ?? "").toContain("Employee: Hello to you");
+    stdin.write("\x0f"); // Ctrl+O
+    await tick();
+    expect(lastFrame() ?? "").toContain("Verbose thoughts: off");
     unmount();
   });
 

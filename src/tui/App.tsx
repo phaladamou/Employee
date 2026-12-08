@@ -16,7 +16,10 @@ interface AppProps {
 }
 
 const MAX_BLOCKS = 150;
-const MENU_ITEMS = ["Clear chat", "Connection info", "Quit"] as const;
+const MENU_CLEAR = "Clear chat";
+const MENU_INFO = "Connection info";
+const MENU_VERBOSE = "Verbose thoughts";
+const MENU_QUIT = "Quit";
 
 type StepStatus = "running" | "ok" | "fail";
 
@@ -70,7 +73,7 @@ function StepView({ step }: { step: StepBlock }): React.JSX.Element {
   return <Text dimColor>✓ {step.tool} · {step.durationMs}ms</Text>;
 }
 
-function LineView({ line }: { line: ChatLine }): React.JSX.Element {
+function LineView({ line, verbose, agentName }: { line: ChatLine; verbose: boolean; agentName: string }): React.JSX.Element | null {
   switch (line.kind) {
     case "user":
       return (
@@ -79,7 +82,16 @@ function LineView({ line }: { line: ChatLine }): React.JSX.Element {
           <Text bold>{line.text}</Text>
         </Text>
       );
+    case "agent":
+      return (
+        <Text>
+          <Text bold>{agentName}: </Text>
+          {line.text}
+        </Text>
+      );
     case "thought":
+      // Internal monologue: verbose mode only, dim italic.
+      if (!verbose) return null;
       return <Text dimColor italic>{line.text}</Text>;
     case "tool":
     case "obs-ok":
@@ -107,6 +119,8 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuIndex, setMenuIndex] = useState(0);
+  const [verbose, setVerbose] = useState(false);
+  const menuItems = [MENU_CLEAR, MENU_INFO, `${MENU_VERBOSE}: ${verbose ? "on" : "off"}`, MENU_QUIT];
 
   const appendBlocks = useCallback((next: Block[]) => {
     if (next.length === 0) return;
@@ -199,19 +213,21 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
 
   const activateMenu = useCallback(
     (index: number) => {
-      const item = MENU_ITEMS[index];
+      const item = menuItems[index] ?? "";
       setMenuOpen(false);
       setMenuIndex(0);
-      if (item === "Clear chat") {
+      if (item === MENU_CLEAR) {
         setBlocks([{ type: "line", line: welcomeLine(agentName) }]);
         setSuggestions([]);
-      } else if (item === "Connection info") {
+      } else if (item === MENU_INFO) {
         appendLines([makeLine("info", `Connected: ${connectionLabel}`)]);
-      } else if (item === "Quit") {
+      } else if (item.startsWith(MENU_VERBOSE)) {
+        setVerbose((v) => !v);
+      } else if (item === MENU_QUIT) {
         exit();
       }
     },
-    [agentName, appendLines, connectionLabel, exit],
+    [agentName, appendLines, connectionLabel, exit, menuItems],
   );
 
   useInput((inputKey, key) => {
@@ -221,9 +237,13 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
       setMenuIndex(0);
       return;
     }
+    if (key.ctrl && inputKey === "v") {
+      setVerbose((v) => !v);
+      return;
+    }
     if (!menuOpen) return;
-    if (key.upArrow) setMenuIndex((i) => (i + MENU_ITEMS.length - 1) % MENU_ITEMS.length);
-    else if (key.downArrow) setMenuIndex((i) => (i + 1) % MENU_ITEMS.length);
+    if (key.upArrow) setMenuIndex((i) => (i + menuItems.length - 1) % menuItems.length);
+    else if (key.downArrow) setMenuIndex((i) => (i + 1) % menuItems.length);
     else if (key.return) activateMenu(menuIndex);
     else if (key.escape) setMenuOpen(false);
   });
@@ -246,13 +266,13 @@ export function App({ runner, agentName, connectionLabel }: AppProps): React.JSX
             </Box>
           ) : (
             <Box key={block.line.id} marginBottom={block.line.kind === "user" ? 1 : 0}>
-              <LineView line={block.line} />
+              <LineView line={block.line} verbose={verbose} agentName={agentName} />
             </Box>
           ),
         )}
         {menuOpen && (
           <Box flexDirection="column" borderStyle="round" borderColor="cyan" paddingX={1} marginTop={1}>
-            {MENU_ITEMS.map((item, i) => (
+            {menuItems.map((item, i) => (
               <Text key={item} color={i === menuIndex ? "cyan" : undefined} bold={i === menuIndex}>
                 {i === menuIndex ? "❯ " : "  "}{item}
               </Text>

@@ -26,6 +26,13 @@ describe("eventToLines", () => {
     expect(eventToLines({ type: "error", message: "x" })[0].kind).toBe("error");
   });
 
+  it("renders agent messages", () => {
+    const lines = eventToLines({ type: "message", text: "Hello there" });
+    expect(lines).toHaveLength(1);
+    expect(lines[0].kind).toBe("agent");
+    expect(lines[0].text).toBe("Hello there");
+  });
+
   it("emits no lines for state and suggestions", () => {
     expect(eventToLines({ type: "state", state: "running" })).toEqual([]);
     expect(eventToLines({ type: "suggestions", items: ["a"] })).toEqual([]);

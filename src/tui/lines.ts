@@ -2,6 +2,7 @@ import type { AgentLoopEvent } from "../agent/loop-events.js";
 
 export type ChatLineKind =
   | "user"
+  | "agent"
   | "thought"
   | "tool"
   | "obs-ok"
@@ -54,6 +55,8 @@ export function eventToLines(event: AgentLoopEvent): ChatLine[] {
       return [makeLine("success", `Task done: ${event.description.slice(0, 140)}`)];
     case "mission-completed":
       return [makeLine("success", "Mission completed.")];
+    case "message":
+      return [makeLine("agent", event.text)];
     case "error":
       return [makeLine("error", `Error: ${event.message}`)];
     case "state":
