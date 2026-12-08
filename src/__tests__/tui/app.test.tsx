@@ -1,0 +1,91 @@
+import React from "react";
+import { describe, expect, it, vi } from "vitest";
+import { render } from "ink-testing-library";
+
+import { App, type TuiRunner } from "../../tui/App.js";
+import type { AgentLoopEvent } from "../../agent/loop-events.js";
+
+function makeRunner(): TuiRunner & { calls: Array<{ mission: string; onEvent: (e: AgentLoopEvent) => void }> } {
+  const calls: Array<{ mission: string; onEvent: (e: AgentLoopEvent) => void }> = [];
+  return {
+    calls,
+    submitMission: vi.fn(async (mission: string, onEvent: (e: AgentLoopEvent) => void) => {
+      calls.push({ mission, onEvent });
+    }),
+  };
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 30));
+
+describe("TUI App", () => {
+  it("greets on start with header and input", () => {
+    const runner = makeRunner();
+    const { lastFrame, unmount } = render(<App runner={runner} agentName="Employee" connectionLabel="test" />);
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("Employee");
+    expect(frame).toContain("Salut, je suis Employee");
+    expect(frame).toContain("Type a mission");
+    expect(frame).toContain("[+] Options");
+    unmount();
+  });
+
+  it("submits a mission and renders streamed events", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("Count files");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    expect(runner.calls).toHaveLength(1);
+    expect(runner.calls[0].mission).toBe("Count files");
+    runner.calls[0].onEvent({ type: "thought", text: "I will count" });
+    runner.calls[0].onEvent({ type: "tool", name: "exec", args: { command: "ls" } });
+    runner.calls[0].onEvent({ type: "observation", tool: "exec", success: true, output: "a\nb", durationMs: 5 });
+    runner.calls[0].onEvent({ type: "mission-completed" });
+    await tick();
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("Count files");
+    expect(frame).toContain("I will count");
+    expect(frame).toContain("exec");
+    expect(frame).toContain("Mission completed");
+    unmount();
+  });
+
+  it("shows suggestions and fills input on 1/2/3", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("Do X");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    runner.calls[0].onEvent({ type: "suggestions", items: ["First next", "Second next"] });
+    await tick();
+    // runner resolves immediately (fake) -> running false -> suggestions visible
+    await tick();
+    expect(lastFrame() ?? "").toContain("First next");
+    stdin.write("2");
+    await tick();
+    expect(lastFrame() ?? "").toContain("Second next");
+    unmount();
+  });
+
+  it("opens the options menu on Ctrl+O and clears chat", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("\x0f"); // Ctrl+O
+    await tick();
+    expect(lastFrame() ?? "").toContain("Clear chat");
+    stdin.write("\r"); // activate first item
+    await tick();
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("Salut, je suis Employee");
+    expect(frame).not.toContain("Connection info\n");
+    unmount();
+  });
+});
