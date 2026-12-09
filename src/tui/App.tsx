@@ -478,6 +478,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
           ) : block.type === "step" ? (
             <Box
               key={block.id}
+              width={cols}
               borderStyle="single"
               borderTop={false}
               borderBottom={false}
@@ -488,6 +489,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
           ) : (
             <Box
               key={block.line.id}
+              width={cols}
               borderStyle="single"
               borderTop={false}
               borderBottom={false}
@@ -501,7 +503,6 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
       </Static>
 
       <Box borderStyle="single" borderTop={false} borderBottom={false} flexDirection="column" paddingX={1}>
-        <Box height={6} />
         {liveStep && (
           <Box>
             <StepView step={liveStep} />
@@ -516,6 +517,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
             </Text>
           </Box>
         )}
+        <Box height={6} />
         {menuOpen && (
           <Box flexDirection="column" borderStyle="round" borderColor="cyan" paddingX={1} marginTop={1}>
             {menuItems.map((item, i) => (
