@@ -57,7 +57,7 @@ describe("runAgentLoop chaining", () => {
         toolTurn("exec", { command: "echo one" }, "First action."),
         toolTurn("exec", { command: "echo two" }, "Second action."),
         textTurn("Both echoes ran successfully."),
-        textTurn("Verified: both echoes in tool output. Mission done."),
+        textTurn("DONE - both echoes verified in tool output."),
         textTurn("1. Do A\n2. Do B\n3. Do C"), // suggestions call
       ]);
       db.insertInboxMessage({
@@ -81,7 +81,7 @@ describe("runAgentLoop chaining", () => {
       expect(execCalls).toHaveLength(2);
       expect(events.some((e) => e.type === "mission-completed")).toBe(true);
       const msg = events.find((e) => e.type === "message");
-      expect(msg?.type === "message" ? msg.text : "").toContain("Verified: both echoes");
+      expect(msg?.type === "message" ? msg.text : "").toContain("Both echoes ran");
       expect(events.some((e) => e.type === "suggestions")).toBe(true);
     } finally {
       db.close();
@@ -176,6 +176,52 @@ describe("runAgentLoop chaining", () => {
     }
   });
 
+  it("continues working when the judge rejects the close", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      let execCalls = 0;
+      const localStub = {
+        exec: async () => {
+          execCalls += 1;
+          return { stdout: "exit_code: 0\nstdout: hi", stderr: "", exitCode: 0 };
+        },
+      };
+      const inference = scriptedInference([
+        toolTurn("exec", { command: "echo 1" }, "One."),
+        textTurn("Claiming done early."),
+        textTurn("CONTINUE - no proof quoted."),
+        toolTurn("exec", { command: "echo 2" }, "Verifying."),
+        textTurn("Now truly done."),
+        textTurn("DONE - verified in output."),
+        textTurn("1. A\n2. B\n3. C"), // suggestions call
+      ]);
+      db.insertInboxMessage({
+        id: "m5",
+        from: "tester",
+        to: "Employee",
+        content: "Create echoes",
+        signedAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
+      });
+      const events: AgentLoopEvent[] = [];
+      await runAgentLoop({
+        identity: { name: "Employee", address: "local", creatorAddress: "local", sandboxId: "test", apiKey: "", createdAt: new Date().toISOString() },
+        config: { name: "Employee", genesisPrompt: "x", dbPath: ":memory:" } as never,
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => events.push(e),
+      });
+      expect(execCalls).toBe(2);
+      expect(events.some((e) => e.type === "mission-completed")).toBe(true);
+      const msg = events.find((e) => e.type === "message");
+      expect(msg?.type === "message" ? msg.text : "").toContain("Now truly done");
+    } finally {
+      db.close();
+    }
+  });
+
   it("never completes when tools keep failing", async () => {
     const db = createDatabase(tempDbPath());
     try {
@@ -188,10 +234,9 @@ describe("runAgentLoop chaining", () => {
       };
       const inference = scriptedInference([
         toolTurn("exec", { command: "fail" }, "Trying."),
-        toolTurn("exec", { command: "fail" }, "Retrying."),
-        toolTurn("exec", { command: "fail" }, "Again."),
-        toolTurn("exec", { command: "fail" }, "Again."),
-        toolTurn("exec", { command: "fail" }, "Again."),
+        ...Array.from({ length: 19 }, () =>
+          toolTurn("exec", { command: "fail" }, "Again."),
+        ),
         textTurn("1. A\n2. B\n3. C"), // suggestions call
       ]);
       db.insertInboxMessage({
@@ -212,7 +257,7 @@ describe("runAgentLoop chaining", () => {
         skills: [],
         onEvent: (e) => events.push(e),
       });
-      expect(execCalls).toBe(5);
+      expect(execCalls).toBe(20);
       expect(events.some((e) => e.type === "mission-completed")).toBe(false);
       expect(events.some((e) => e.type === "task-completed")).toBe(false);
     } finally {

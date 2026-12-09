@@ -19,6 +19,7 @@ import { WorkingMemoryManager } from "../memory/working.js";
 import { MemoryManager } from "../memory/memory-manager.js";
 import { filterRelevantMemories } from "../memory/memory-filter.js";
 import { createPlan, getNextTask, markTaskCompleted, isPlanComplete, cleanMissionText, buildConfirmPrompt } from "../orchestration/mission-plan.js";
+import { judgeMissionDone } from "../orchestration/mission-judge.js";
 import { generateClosingSummary, generateFollowUps } from "../orchestration/suggestions.js";
 import type { AgentLoopEventHandler } from "./loop-events.js";
 
@@ -63,7 +64,6 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let lastReply = "";
   let postPlanTools = 0;
   let toolsUsed = 0;
-  let verifyAsked = false;
   const closeMissionWithSummary = async (): Promise<void> => {
     const closing = await generateClosingSummary(inference, missionText, lastResults.slice(-5));
     missionControl.completeMission();
@@ -171,7 +171,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
 
   let running = true;
   let consecutiveErrors = 0;
-  let maxTurns = 5;
+  // One tool per turn: real missions (scaffold + write + verify) need room.
+  let maxTurns = 20;
 
   while (running && maxTurns > 0) {
     try {
@@ -290,20 +291,23 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           }
         }
       } else if (plan && (isPlanComplete(plan) || toolsUsed === 0)) {
-        // Text-only turn inside a mission: before accepting the close, force
-        // one verification round so claims must be backed by tool output.
-        if (!verifyAsked && toolsUsed > 0) {
-          verifyAsked = true;
-          log(config, "[VERIFY] Asking for quoted proof before close...");
-          pendingInput = {
-            content:
-              "Before finishing: quote the exact tool output proving EACH deliverable of the mission goal. " +
-              "If you cannot quote proof for every deliverable, call a tool now to verify (list, read, or stat the files) " +
-              "instead of replying. Reply with the final summary only when every claim is backed by tool output from THIS mission.\n\n" +
-              "Mission goal: " + missionText,
-            source: "system",
-          };
-        } else {
+        // A text turn is a claim, not proof: an independent check decides.
+        // CONTINUE feeds back into the loop (bounded by maxTurns).
+        let proceedToClose = true;
+        if (toolsUsed > 0) {
+          const judgement = await judgeMissionDone(inference, missionText, lastResults.slice(-5), thinking || "");
+          if (judgement.verdict === "continue") {
+            proceedToClose = false;
+            log(config, "[JUDGE] Not done: " + judgement.reason.slice(0, 150));
+            pendingInput = {
+              content:
+                "Judge review: NOT DONE YET. " + judgement.reason +
+                "\nKeep working with tools now. Do not write a final summary until every deliverable is proven by tool output.",
+              source: "system",
+            };
+          }
+        }
+        if (proceedToClose) {
           missionControl.completeMission();
           log(config, "[MISSION] Mission completed after observation and verification");
           missionCompleted = true;
