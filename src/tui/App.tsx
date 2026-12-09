@@ -516,7 +516,8 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
           <Box>
             <Text>
               <Text bold>{agentName}: </Text>
-              <RichText text={streaming} />
+              {streaming.split("\n").length > 3 ? <Text dimColor>… </Text> : null}
+              <RichText text={streaming.split("\n").slice(-3).join("\n")} />
               <Text dimColor>▍</Text>
             </Text>
           </Box>
