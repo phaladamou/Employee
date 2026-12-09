@@ -537,7 +537,6 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
         )}
         <Box
           borderStyle="single"
-          borderBottom={false}
           borderLeft={false}
           borderRight={false}
         >
