@@ -1,6 +1,6 @@
 {
   "name": "employee-agent",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Employee — open-source runtime for autonomous AI workers (missions, tools, memory, terminal UI)",
   "type": "module",
   "main": "dist/index.js",
