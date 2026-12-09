@@ -222,6 +222,50 @@ describe("runAgentLoop chaining", () => {
     }
   });
 
+  it("stops after 5 text turns without tool progress", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      let execCalls = 0;
+      const localStub = {
+        exec: async () => {
+          execCalls += 1;
+          return { stdout: "exit_code: 0\nstdout: hi", stderr: "", exitCode: 0 };
+        },
+      };
+      const script = [toolTurn("exec", { command: "echo 1" }, "One.")];
+      for (let i = 0; i < 5; i++) {
+        script.push(textTurn("Still thinking " + i + "."));
+        script.push(textTurn("CONTINUE - keep going."));
+      }
+      script.push(textTurn("1. A\n2. B\n3. C")); // suggestions call
+      const inference = scriptedInference(script);
+      db.insertInboxMessage({
+        id: "m6",
+        from: "tester",
+        to: "Employee",
+        content: "Create echoes",
+        signedAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
+      });
+      const events: AgentLoopEvent[] = [];
+      await runAgentLoop({
+        identity: { name: "Employee", address: "local", creatorAddress: "local", sandboxId: "test", apiKey: "", createdAt: new Date().toISOString() },
+        config: { name: "Employee", genesisPrompt: "x", dbPath: ":memory:" } as never,
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => events.push(e),
+      });
+      expect(execCalls).toBe(1);
+      expect(events.some((e) => e.type === "mission-completed")).toBe(false);
+      const msg = events.find((e) => e.type === "message");
+      expect(msg?.type === "message" ? msg.text : "").toContain("stalled");
+    } finally {
+      db.close();
+    }
+  });
+
   it("never completes when tools keep failing", async () => {
     const db = createDatabase(tempDbPath());
     try {
@@ -234,7 +278,7 @@ describe("runAgentLoop chaining", () => {
       };
       const inference = scriptedInference([
         toolTurn("exec", { command: "fail" }, "Trying."),
-        ...Array.from({ length: 19 }, () =>
+        ...Array.from({ length: 49 }, () =>
           toolTurn("exec", { command: "fail" }, "Again."),
         ),
         textTurn("1. A\n2. B\n3. C"), // suggestions call
@@ -257,7 +301,7 @@ describe("runAgentLoop chaining", () => {
         skills: [],
         onEvent: (e) => events.push(e),
       });
-      expect(execCalls).toBe(20);
+      expect(execCalls).toBe(50);
       expect(events.some((e) => e.type === "mission-completed")).toBe(false);
       expect(events.some((e) => e.type === "task-completed")).toBe(false);
     } finally {

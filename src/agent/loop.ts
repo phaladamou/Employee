@@ -172,7 +172,12 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let running = true;
   let consecutiveErrors = 0;
   // One tool per turn: real missions (scaffold + write + verify) need room.
-  let maxTurns = 20;
+  // Override per run with EMPLOYEE_MAX_TURNS for very long tasks.
+  const envTurns = Number.parseInt(process.env.EMPLOYEE_MAX_TURNS || "", 10);
+  let maxTurns = Number.isFinite(envTurns) && envTurns > 0 ? envTurns : 50;
+  // Text turns without tool progress: close before burning budget in circles.
+  let idleTexts = 0;
+  let stalled = false;
 
   while (running && maxTurns > 0) {
     try {
@@ -251,6 +256,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           durationMs: obs.durationMs || 0,
         });
         lastResults.push(toolName + ": " + (obs.stdout || obs.stderr || "(empty)"));
+        if (obs.success) idleTexts = 0;
         if (lastResults.length > 5) lastResults.shift();
         // Only successful executions advance the plan.
         if (obs.success && plan && plan.tasks.length > 0) {
@@ -293,7 +299,19 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       } else if (plan && (isPlanComplete(plan) || toolsUsed === 0)) {
         // A text turn is a claim, not proof: an independent check decides.
         // CONTINUE feeds back into the loop (bounded by maxTurns).
-        let proceedToClose = true;
+        // Too many replies without tool progress: stop, don't spin.
+        idleTexts += 1;
+        if (idleTexts >= 5) {
+          stalled = true;
+          log(config, "[STALL] 5 text turns without tool progress, stopping.");
+          emit?.({ type: "message", text: "Mission stalled: 5 consecutive replies without tool progress. Stopping here to avoid burning budget." });
+          await emitSuggestions("unfinished");
+          running = false;
+          db.setAgentState("sleeping");
+          onStateChange?.("sleeping");
+          emit?.({ type: "state", state: "sleeping" });
+        }
+        let proceedToClose = idleTexts < 5;
         if (toolsUsed > 0) {
           const judgement = await judgeMissionDone(inference, missionText, lastResults.slice(-5), thinking || "");
           if (judgement.verdict === "continue") {
@@ -353,7 +371,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
     emit?.({ type: "state", state: "sleeping" });
   }
 
-  if (plan && !missionCompleted) {
+  if (plan && !missionCompleted && !stalled) {
     if (isPlanComplete(plan)) {
       // Turns ran out on a finished plan: close with a real summary instead
       // of leaving the mission hanging.
