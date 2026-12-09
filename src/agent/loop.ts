@@ -156,6 +156,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
     plan = createPlan(goal.id, goal.description);
     log(config, "[PLAN] Plan created with " + plan.tasks.length + " tasks");
     emit?.({ type: "mission-start", mission: formatted, planTasks: plan.tasks.map((t: any) => t.description) });
+    // Mission mail is consumed at start: without this, every future run
+    // re-claims old missions and answers a stale bundle.
+    markInboxProcessed(db.raw, initialMessages.map((m) => m.id));
     const wm = new WorkingMemoryManager(db.raw);
     wm.add({ sessionId: "default", content: "Mission: " + goal.title, contentType: "goal", priority: 1.0 });
     log(config, "[MEMORY] Mission added to working memory");
