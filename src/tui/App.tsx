@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { Box, Static, Text, useApp, useInput } from "ink";
+import { Box, Static, Text, useApp, useInput, useStdout } from "ink";
 import TextInput from "ink-text-input";
 
 import type { AgentLoopEvent } from "../agent/loop-events.js";
@@ -39,9 +39,25 @@ interface LineBlock {
   line: ChatLine;
 }
 
-type Block = StepBlock | LineBlock;
+interface EdgeBlock {
+  type: "edge";
+  id: string;
+}
+
+type Block = StepBlock | LineBlock | EdgeBlock;
 
 let blockCounter = 0;
+let edgeCounter = 0;
+
+function makeEdge(): EdgeBlock {
+  edgeCounter += 1;
+  return { type: "edge", id: `edge-${edgeCounter}` };
+}
+
+function hEdge(left: string, right: string, cols: number): string {
+  const w = Math.max(2, cols);
+  return left + "─".repeat(w - 2) + right;
+}
 
 function welcomeLine(agentName: string): ChatLine {
   return makeLine(
@@ -250,10 +266,15 @@ function LineView({ line, agentName }: { line: ChatLine; agentName: string }): R
 
 export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps): React.JSX.Element {
   const { exit } = useApp();
+  const { stdout } = useStdout();
+  const stdoutCols = (stdout as Partial<NodeJS.WriteStream> | undefined)?.columns;
+  const cols = typeof stdoutCols === "number" && stdoutCols > 0 ? stdoutCols : 80;
   // Completed history renders in <Static>: each block prints once and stays in
   // the terminal scrollback, so long sessions are never rewritten each frame.
-  // Strictly append-only: never trim, reorder or rewrite (Static keys by position).
+  // Strictly append-only: never trim, reorder or replace (Static renders by
+  // position). The frame top edge opens the column; its walls grow below.
   const [history, setHistory] = useState<Block[]>(() => [
+    makeEdge(),
     { type: "line", line: welcomeLine(agentName) },
   ]);
   // The running step lives in the small dynamic area and joins history on completion.
@@ -391,8 +412,8 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
       setMenuOpen(false);
       setMenuIndex(0);
       if (item === MENU_CLEAR) {
-        // Note: the terminal scrollback keeps older output; only new turns show below.
-        setHistory([{ type: "line", line: welcomeLine(agentName) }]);
+        // Static renders by position: never replace, append a fresh frame instead.
+        appendBlocks([makeEdge(), { type: "line", line: welcomeLine(agentName) }]);
         liveStepRef.current = null;
         setLiveStep(null);
         setSuggestions([]);
@@ -452,19 +473,34 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
     <Box flexDirection="column">
       <Static items={history}>
         {(block: Block) =>
-          block.type === "step" ? (
-            <Box key={block.id} paddingX={1}>
+          block.type === "edge" ? (
+            <Text key={block.id}>{hEdge("┌", "┐", cols)}</Text>
+          ) : block.type === "step" ? (
+            <Box
+              key={block.id}
+              borderStyle="single"
+              borderTop={false}
+              borderBottom={false}
+              paddingX={1}
+            >
               <StepView step={block} />
             </Box>
           ) : (
-            <Box key={block.line.id} paddingX={1} marginBottom={block.line.kind === "user" ? 1 : 0}>
+            <Box
+              key={block.line.id}
+              borderStyle="single"
+              borderTop={false}
+              borderBottom={false}
+              paddingX={1}
+              paddingBottom={block.line.kind === "user" ? 1 : 0}
+            >
               <LineView line={block.line} agentName={agentName} />
             </Box>
           )
         }
       </Static>
 
-      <Box flexDirection="column" paddingX={1}>
+      <Box borderStyle="single" borderTop={false} borderBottom={false} flexDirection="column" paddingX={1}>
         {liveStep && (
           <Box>
             <StepView step={liveStep} />
@@ -488,9 +524,6 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
             ))}
           </Box>
         )}
-      </Box>
-
-      <Box borderStyle="single" flexDirection="column" paddingX={1}>
         <Text>
           <Text bold>{agentName}</Text>
           <Text dimColor> ● {running ? "working" : agentState} · [+] Options (Ctrl+O)</Text>
@@ -525,6 +558,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
           )}
         </Box>
       </Box>
+      <Text>{hEdge("└", "┘", cols)}</Text>
     </Box>
   );
 }
