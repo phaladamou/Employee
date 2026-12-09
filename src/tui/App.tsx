@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { Box, Text, useApp, useInput } from "ink";
+import { Box, Static, Text, useApp, useInput } from "ink";
 import TextInput from "ink-text-input";
 
 import type { AgentLoopEvent } from "../agent/loop-events.js";
@@ -17,7 +17,6 @@ interface AppProps {
   debugKeys?: boolean;
 }
 
-const MAX_BLOCKS = 150;
 const MENU_CLEAR = "Clear chat";
 const MENU_INFO = "Connection info";
 const MENU_VERBOSE = "Verbose thoughts";
@@ -251,13 +250,15 @@ function LineView({ line, agentName }: { line: ChatLine; agentName: string }): R
 
 export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps): React.JSX.Element {
   const { exit } = useApp();
-  // Ordered chat history: header stays on top, input at the bottom.
-  const [blocks, setBlocks] = useState<Block[]>(() => [
+  // Completed history renders in <Static>: each block prints once and stays in
+  // the terminal scrollback, so long sessions are never rewritten each frame.
+  // Strictly append-only: never trim, reorder or rewrite (Static keys by position).
+  const [history, setHistory] = useState<Block[]>(() => [
     { type: "line", line: welcomeLine(agentName) },
   ]);
-  // Id of the running step, mirrored in a ref so folding stays a pure,
-  // order-preserving map (never a nested setState inside an updater).
-  const runningStepIdRef = useRef<string | null>(null);
+  // The running step lives in the small dynamic area and joins history on completion.
+  const [liveStep, setLiveStep] = useState<StepBlock | null>(null);
+  const liveStepRef = useRef<StepBlock | null>(null);
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
   const [agentState, setAgentState] = useState("idle");
@@ -281,7 +282,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
 
   const appendBlocks = useCallback((next: Block[]) => {
     if (next.length === 0) return;
-    setBlocks((prev) => [...prev, ...next].slice(-MAX_BLOCKS));
+    setHistory((prev) => [...prev, ...next]);
   }, []);
 
   const appendLines = useCallback(
@@ -325,23 +326,20 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
           output: "",
           durationMs: 0,
         };
-        runningStepIdRef.current = step.id;
-        appendBlocks([step]);
+        // Never lose a step: flush a stale live step before replacing it.
+        if (liveStepRef.current) appendBlocks([liveStepRef.current]);
+        liveStepRef.current = step;
+        setLiveStep(step);
         return;
       }
       if (event.type === "observation") {
-        // Fold the running step in place: pure map, order preserved.
-        const id = runningStepIdRef.current;
-        runningStepIdRef.current = null;
-        if (!id) return;
+        // The finished step joins history; the live area clears.
+        const prev = liveStepRef.current;
+        liveStepRef.current = null;
+        setLiveStep(null);
+        if (!prev) return;
         const status: StepStatus = event.success ? "ok" : "fail";
-        setBlocks((prev) =>
-          prev.map((b) =>
-            b.type === "step" && b.id === id
-              ? { ...b, status, output: event.output, durationMs: event.durationMs }
-              : b,
-          ),
-        );
+        appendBlocks([{ ...prev, status, output: event.output, durationMs: event.durationMs }]);
         return;
       }
       appendLines(eventToLines(event));
@@ -393,8 +391,10 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
       setMenuOpen(false);
       setMenuIndex(0);
       if (item === MENU_CLEAR) {
-        setBlocks([{ type: "line", line: welcomeLine(agentName) }]);
-        runningStepIdRef.current = null;
+        // Note: the terminal scrollback keeps older output; only new turns show below.
+        setHistory([{ type: "line", line: welcomeLine(agentName) }]);
+        liveStepRef.current = null;
+        setLiveStep(null);
         setSuggestions([]);
       } else if (item === MENU_INFO) {
         appendLines([makeLine("info", `Connected: ${connectionLabel}`)]);
@@ -449,26 +449,26 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
   });
 
   return (
-    <Box flexDirection="column" height="100%">
-      <Box justifyContent="space-between" borderStyle="single" borderTop={false} borderLeft={false} borderRight={false}>
-        <Text>
-          <Text bold>{agentName}</Text>
-          <Text dimColor> ● {running ? "working" : agentState}</Text>
-        </Text>
-        <Text dimColor>[+] Options (Ctrl+O)</Text>
-      </Box>
-
-      <Box flexDirection="column" flexGrow={1} paddingX={1} paddingY={1}>
-        {blocks.map((block) =>
+    <Box flexDirection="column">
+      <Static items={history}>
+        {(block: Block) =>
           block.type === "step" ? (
-            <Box key={block.id}>
+            <Box key={block.id} paddingX={1}>
               <StepView step={block} />
             </Box>
           ) : (
-            <Box key={block.line.id} marginBottom={block.line.kind === "user" ? 1 : 0}>
+            <Box key={block.line.id} paddingX={1} marginBottom={block.line.kind === "user" ? 1 : 0}>
               <LineView line={block.line} agentName={agentName} />
             </Box>
-          ),
+          )
+        }
+      </Static>
+
+      <Box flexDirection="column" paddingX={1}>
+        {liveStep && (
+          <Box>
+            <StepView step={liveStep} />
+          </Box>
         )}
         {streaming !== "" && (
           <Box>
@@ -501,6 +501,12 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
         </Box>
       )}
 
+      <Box paddingX={1}>
+        <Text>
+          <Text bold>{agentName}</Text>
+          <Text dimColor> ● {running ? "working" : agentState} · [+] Options (Ctrl+O)</Text>
+        </Text>
+      </Box>
       <Box borderStyle="single" borderBottom={false} borderLeft={false} borderRight={false} paddingX={1}>
         <Text color="cyan" bold>❯ </Text>
         {running ? (
