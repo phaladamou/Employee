@@ -490,36 +490,40 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
         )}
       </Box>
 
-      {suggestions.length > 0 && !running && (
-        <Box flexDirection="column" paddingX={1}>
-          <Text dimColor>↑↓ to choose, Enter to send (or type 1-{suggestions.length}):</Text>
-          {suggestions.map((s, i) => (
-            <Text key={i} color="green" bold={i === selSugg} dimColor={i !== selSugg}>
-              {i === selSugg ? "❯ " : "  "}[{i + 1}] {s}
-            </Text>
-          ))}
-        </Box>
-      )}
-
-      <Box paddingX={1}>
+      <Box borderStyle="single" flexDirection="column" paddingX={1}>
         <Text>
           <Text bold>{agentName}</Text>
           <Text dimColor> ● {running ? "working" : agentState} · [+] Options (Ctrl+O)</Text>
         </Text>
-      </Box>
-      <Box borderStyle="single" borderBottom={false} borderLeft={false} borderRight={false} paddingX={1}>
-        <Text color="cyan" bold>❯ </Text>
-        {running ? (
-          <Text dimColor>Working… (input paused)</Text>
-        ) : (
-          <TextInput
-            value={input}
-            onChange={handleChange}
-            onSubmit={handleSubmit}
-            placeholder="Type a mission and press Enter…"
-            focus={!menuOpen}
-          />
+        {suggestions.length > 0 && !running && (
+          <Box flexDirection="column" marginTop={1}>
+            <Text dimColor>↑↓ to choose, Enter to send (or type 1-{suggestions.length}):</Text>
+            {suggestions.map((s, i) => (
+              <Text key={i} color="green" bold={i === selSugg} dimColor={i !== selSugg}>
+                {i === selSugg ? "❯ " : "  "}[{i + 1}] {s}
+              </Text>
+            ))}
+          </Box>
         )}
+        <Box
+          borderStyle="single"
+          borderBottom={false}
+          borderLeft={false}
+          borderRight={false}
+        >
+          <Text color="cyan" bold>❯ </Text>
+          {running ? (
+            <Text dimColor>Working… (input paused)</Text>
+          ) : (
+            <TextInput
+              value={input}
+              onChange={handleChange}
+              onSubmit={handleSubmit}
+              placeholder="Type a mission and press Enter…"
+              focus={!menuOpen}
+            />
+          )}
+        </Box>
       </Box>
     </Box>
   );
