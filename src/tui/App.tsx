@@ -315,6 +315,10 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
 
   const handleEvent = useCallback(
     (event: AgentLoopEvent) => {
+      if (event.type === "mission-start") {
+        // The decision turn may have streamed thinking: a mission replaces it.
+        setStreaming("");
+      }
       if (event.type === "suggestions") {
         setSuggestions(event.items);
         setSelSugg(0);
