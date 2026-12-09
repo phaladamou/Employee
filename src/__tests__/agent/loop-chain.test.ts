@@ -57,6 +57,7 @@ describe("runAgentLoop chaining", () => {
         toolTurn("exec", { command: "echo one" }, "First action."),
         toolTurn("exec", { command: "echo two" }, "Second action."),
         textTurn("Both echoes ran successfully."),
+        textTurn("Verified: both echoes in tool output. Mission done."),
         textTurn("1. Do A\n2. Do B\n3. Do C"), // suggestions call
       ]);
       db.insertInboxMessage({
@@ -80,7 +81,7 @@ describe("runAgentLoop chaining", () => {
       expect(execCalls).toHaveLength(2);
       expect(events.some((e) => e.type === "mission-completed")).toBe(true);
       const msg = events.find((e) => e.type === "message");
-      expect(msg?.type === "message" ? msg.text : "").toContain("Both echoes ran");
+      expect(msg?.type === "message" ? msg.text : "").toContain("Verified: both echoes");
       expect(events.some((e) => e.type === "suggestions")).toBe(true);
     } finally {
       db.close();
@@ -165,7 +166,9 @@ describe("runAgentLoop chaining", () => {
         onEvent: (e) => events.push(e),
       });
       expect(execCalls).toBe(0);
-      expect(events.some((e) => e.type === "mission-completed")).toBe(true);
+      // Agent-first: a tool-less answer is conversational, not a mission.
+      expect(events.some((e) => e.type === "mission-start")).toBe(false);
+      expect(events.some((e) => e.type === "mission-completed")).toBe(false);
       const msg = events.find((e) => e.type === "message");
       expect(msg?.type === "message" ? msg.text : "").toContain("It is blue");
     } finally {

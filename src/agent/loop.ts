@@ -13,7 +13,6 @@ import { createLogger } from "../observability/logger.js";
 import { MissionControl } from "../orchestration/mission-control.js";
 import { createObservation, formatObservation } from "../orchestration/observation.js";
 import { evaluateProgress } from "../orchestration/progress-evaluator.js";
-import { isSmallTalk } from "../orchestration/mission-classifier.js";
 import { truncateText } from "./truncate.js";
 import type { Goal } from "../orchestration/task-graph.js";
 import { WorkingMemoryManager } from "../memory/working.js";
@@ -64,6 +63,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let lastReply = "";
   let postPlanTools = 0;
   let toolsUsed = 0;
+  let verifyAsked = false;
   const closeMissionWithSummary = async (): Promise<void> => {
     const closing = await generateClosingSummary(inference, missionText, lastResults.slice(-5));
     missionControl.completeMission();
@@ -96,56 +96,32 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   };
   const initialMessages = claimInboxMessages(db.raw, 10);
   let pendingInput: { content: string; source: string } | undefined;
+  let pendingFirstDecision: { thinking: string; toolCalls: any[] } | undefined;
 
   if (initialMessages.length > 0) {
     const formatted = initialMessages.map((m) => "[Message from " + m.fromAddress + "]: " + m.content).join("\n\n");
-    // Only pure smalltalk gets the fast direct reply. Everything else goes
-    // to the agent, which decides for itself whether tools are needed.
-    const isMission = !isSmallTalk(formatted);
-    if (isMission) {
-      log(config, "[MISSION] Input classified as mission");
-      const goal: Goal = { id: ulid(), title: cleanMissionText(formatted).substring(0, 100), description: formatted, status: "active", strategy: null, rootTasks: [], createdAt: new Date().toISOString(), deadline: null };
-      await missionControl.startMission(goal);
-      log(config, "[MISSION CONTROL] Mission started: " + goal.id);
-      plan = createPlan(goal.id, goal.description);
-      log(config, "[PLAN] Plan created with " + plan.tasks.length + " tasks");
-      emit?.({ type: "mission-start", mission: formatted, planTasks: plan.tasks.map((t: any) => t.description) });
-      const wm = new WorkingMemoryManager(db.raw);
-      wm.add({ sessionId: "default", content: "Mission: " + goal.title, contentType: "goal", priority: 1.0 });
-      log(config, "[MEMORY] Mission added to working memory");
-      missionText = formatted;
-      pendingInput = { content: formatted, source: "inbox" };
-    } else {
-      // Same unified loop: without action intent, answer once in plain text.
-      // No plan, no tools, no internal chatter.
-      const flavor = isSmallTalk(formatted) ? "smalltalk" : "conversation";
-      const directive =
-        flavor === "smalltalk"
-          ? "\n\n(Reply briefly in the same language as the user. Plain text, no tools.)"
-          : "\n\n(Answer directly in the same language as the user. You cannot call tools in THIS reply, but tools exist in mission mode: if the user wants an action performed, tell them the exact mission sentence to ask for.)";
-      // Real tool list (so it knows what exists) but no tool calls in this reply.
-      const replySystem = buildSystemPrompt({ identity, config, state: db.getAgentState(), db, tools, skills, isFirstRun: false });
-      const replyMessages = buildContextMessages(replySystem, recentTurns(), { content: formatted + directive, source: "inbox" });
-      try {
-        // Stream when the client supports it so UIs render tokens live.
-        const replyRes =
-          typeof inference.chatStream === "function"
-            ? await inference.chatStream(replyMessages, undefined, (delta: string) =>
-                emit?.({ type: "message-delta", delta }),
-              )
-            : await inference.chat(replyMessages);
-        const replyText = truncateText(replyRes.message?.content || replyRes.content || "", 4000) || "(no reply)";
-        log(config, "[REPLY] " + replyText.slice(0, 200));
-        emit?.({ type: "message", text: replyText });
-        // Direct answers get follow-ups too, grounded in the user input.
-        missionText = formatted;
-        lastReply = replyText;
-        await emitSuggestions("completed");
-        const replyTurn: AgentTurn = { id: ulid(), timestamp: new Date().toISOString(), state: db.getAgentState(), input: formatted, inputSource: "inbox" as any, thinking: replyText, toolCalls: [], tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, costCents: 0 };
-        db.runTransaction(() => { db.insertTurn(replyTurn); });
-      } catch (err: any) {
-        emit?.({ type: "error", message: String(err?.message || err).slice(0, 300) });
-      }
+    // Agent-first: every message goes to the agent with tools available.
+    // The agent itself decides: plain reply (no tools) or mission.
+    // Nothing here classifies or imposes; "Mission started" fires only
+    // after the agent actually calls a tool.
+    const directive =
+      "\n\n(Reply in the same language as the user. If this needs no action, just answer directly. " +
+      "Only call tools when the user asked for something to be done, checked, found, or verified.)";
+    const replySystem = buildSystemPrompt({ identity, config, state: db.getAgentState(), db, tools, skills, isFirstRun: false });
+    const replyMessages = buildContextMessages(replySystem, recentTurns(), { content: formatted + directive, source: "inbox" });
+    let decisionRes: any;
+    try {
+      // Stream when the client supports it so UIs render tokens live.
+      // Tools are offered: their presence is what lets the agent choose action.
+      const decisionTools = toolsToInferenceFormat(tools);
+      decisionRes =
+        typeof inference.chatStream === "function"
+          ? await inference.chatStream(replyMessages, { tools: decisionTools }, (delta: string) =>
+              emit?.({ type: "message-delta", delta }),
+            )
+          : await inference.chat(replyMessages, { tools: decisionTools });
+    } catch (err: any) {
+      emit?.({ type: "error", message: String(err?.message || err).slice(0, 300) });
       markInboxProcessed(db.raw, initialMessages.map((m) => m.id));
       db.setAgentState("sleeping");
       onStateChange?.("sleeping");
@@ -153,6 +129,39 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       log(config, "[LOOP END] Agent loop finished.");
       return;
     }
+    const decisionThinking = decisionRes.message?.content || decisionRes.content || "";
+    const decisionCalls = decisionRes.toolCalls || [];
+    if (decisionCalls.length === 0) {
+      // Conversational reply: no plan, no tools, no mission events.
+      const replyText = truncateText(decisionThinking || "", 4000) || "(no reply)";
+      log(config, "[REPLY] " + replyText.slice(0, 200));
+      emit?.({ type: "message", text: replyText });
+      // Direct answers get follow-ups too, grounded in the user input.
+      missionText = formatted;
+      lastReply = replyText;
+      await emitSuggestions("completed");
+      const replyTurn: AgentTurn = { id: ulid(), timestamp: new Date().toISOString(), state: db.getAgentState(), input: formatted, inputSource: "inbox" as any, thinking: replyText, toolCalls: [], tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, costCents: 0 };
+      db.runTransaction(() => { db.insertTurn(replyTurn); });
+      markInboxProcessed(db.raw, initialMessages.map((m) => m.id));
+      db.setAgentState("sleeping");
+      onStateChange?.("sleeping");
+      emit?.({ type: "state", state: "sleeping" });
+      log(config, "[LOOP END] Agent loop finished.");
+      return;
+    }
+    log(config, "[MISSION] Agent called tools, starting mission");
+    const goal: Goal = { id: ulid(), title: cleanMissionText(formatted).substring(0, 100), description: formatted, status: "active", strategy: null, rootTasks: [], createdAt: new Date().toISOString(), deadline: null };
+    await missionControl.startMission(goal);
+    log(config, "[MISSION CONTROL] Mission started: " + goal.id);
+    plan = createPlan(goal.id, goal.description);
+    log(config, "[PLAN] Plan created with " + plan.tasks.length + " tasks");
+    emit?.({ type: "mission-start", mission: formatted, planTasks: plan.tasks.map((t: any) => t.description) });
+    const wm = new WorkingMemoryManager(db.raw);
+    wm.add({ sessionId: "default", content: "Mission: " + goal.title, contentType: "goal", priority: 1.0 });
+    log(config, "[MEMORY] Mission added to working memory");
+    missionText = formatted;
+    pendingInput = { content: formatted, source: "inbox" };
+    pendingFirstDecision = { thinking: decisionThinking, toolCalls: decisionCalls };
   } else {
     pendingInput = { content: "wakeup", source: "wakeup" };
   }
@@ -182,13 +191,21 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       const currentInput = pendingInput;
       pendingInput = undefined;
 
-      log(config, "[THINK] Routing inference...");
-      const inferenceTools = toolsToInferenceFormat(tools);
-      const routerResult = await inference.chat(messages, { tools: inferenceTools });
-
-      const thinking = routerResult.message?.content || routerResult.content || "";
+      let thinking: string;
+      let toolCalls: any[];
+      if (pendingFirstDecision) {
+        // First mission turn replays the decision that started it (no second call).
+        thinking = pendingFirstDecision.thinking;
+        toolCalls = pendingFirstDecision.toolCalls;
+        pendingFirstDecision = undefined;
+      } else {
+        log(config, "[THINK] Routing inference...");
+        const inferenceTools = toolsToInferenceFormat(tools);
+        const routerResult = await inference.chat(messages, { tools: inferenceTools });
+        thinking = routerResult.message?.content || routerResult.content || "";
+        toolCalls = routerResult.toolCalls || [];
+      }
       if (thinking.trim() !== "") lastReply = thinking.trim().slice(0, 1500);
-      const toolCalls = routerResult.toolCalls || [];
 
       const turn: AgentTurn = { id: ulid(), timestamp: new Date().toISOString(), state: db.getAgentState(), input: currentInput?.content, inputSource: currentInput?.source as any, thinking: thinking, toolCalls: [], tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, costCents: 0 };
 
@@ -270,19 +287,32 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           }
         }
       } else if (plan && (isPlanComplete(plan) || toolsUsed === 0)) {
-        // Text-only turn: the agent answered directly. Complete when the plan
-        // is done, or when it chose no tools at all (direct answer).
-        missionControl.completeMission();
-        log(config, "[MISSION] Mission completed after observation and verification");
-        missionCompleted = true;
-        emit?.({ type: "mission-completed" });
-        const finalAnswer = truncateText(thinking || "", 4000);
-        if (finalAnswer !== "") emit?.({ type: "message", text: finalAnswer });
-        await emitSuggestions("completed");
-        running = false;
-        db.setAgentState("sleeping");
-        onStateChange?.("sleeping");
-        emit?.({ type: "state", state: "sleeping" });
+        // Text-only turn inside a mission: before accepting the close, force
+        // one verification round so claims must be backed by tool output.
+        if (!verifyAsked && toolsUsed > 0) {
+          verifyAsked = true;
+          log(config, "[VERIFY] Asking for quoted proof before close...");
+          pendingInput = {
+            content:
+              "Before finishing: quote the exact tool output proving EACH deliverable of the mission goal. " +
+              "If you cannot quote proof for every deliverable, call a tool now to verify (list, read, or stat the files) " +
+              "instead of replying. Reply with the final summary only when every claim is backed by tool output from THIS mission.\n\n" +
+              "Mission goal: " + missionText,
+            source: "system",
+          };
+        } else {
+          missionControl.completeMission();
+          log(config, "[MISSION] Mission completed after observation and verification");
+          missionCompleted = true;
+          emit?.({ type: "mission-completed" });
+          const finalAnswer = truncateText(thinking || "", 4000);
+          if (finalAnswer !== "") emit?.({ type: "message", text: finalAnswer });
+          await emitSuggestions("completed");
+          running = false;
+          db.setAgentState("sleeping");
+          onStateChange?.("sleeping");
+          emit?.({ type: "state", state: "sleeping" });
+        }
       }
 
       db.runTransaction(() => { db.insertTurn(turn); });
