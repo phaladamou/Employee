@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import "dotenv/config";
+import "./load-env.js";
 import os from "node:os";
 import path from "node:path";
 import React from "react";
