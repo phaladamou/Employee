@@ -501,6 +501,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
       </Static>
 
       <Box borderStyle="single" borderTop={false} borderBottom={false} flexDirection="column" paddingX={1}>
+        <Box height={6} />
         {liveStep && (
           <Box>
             <StepView step={liveStep} />
@@ -524,10 +525,6 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
             ))}
           </Box>
         )}
-        <Text>
-          <Text bold>{agentName}</Text>
-          <Text dimColor> ● {running ? "working" : agentState} · [+] Options (Ctrl+O)</Text>
-        </Text>
         {suggestions.length > 0 && !running && (
           <Box flexDirection="column" marginTop={1}>
             <Text dimColor>↑↓ to choose, Enter to send (or type 1-{suggestions.length}):</Text>
@@ -556,6 +553,13 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
               focus={!menuOpen}
             />
           )}
+        </Box>
+        <Box justifyContent="space-between">
+          <Text>
+            <Text bold>{agentName}</Text>
+            <Text dimColor> ● {running ? "working" : agentState}</Text>
+          </Text>
+          <Text dimColor>[+] Options (Ctrl+O)</Text>
         </Box>
       </Box>
       <Text>{hEdge("└", "┘", cols)}</Text>
