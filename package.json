@@ -50,7 +50,8 @@
     "clean": "rm -rf dist && pnpm -r clean",
     "demo": "tsc && node test-agent.mjs",
     "tui": "tsc && node dist/tui/index.js",
-    "prepublishOnly": "tsc"
+    "prepublishOnly": "tsc",
+    "prepare": "tsc"
   },
   "dependencies": {
     "@types/better-sqlite3": "^7.6.0",
