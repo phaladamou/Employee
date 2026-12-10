@@ -51,14 +51,34 @@ describe("TUI App", () => {
     await tick();
     const frame = lastFrame() ?? "";
     expect(frame).toContain("Count files");
-    // Thoughts are hidden by default (anti-yapping).
-    expect(frame).not.toContain("I will count");
+    // Every action is announced: the thought's first line always shows.
+    expect(frame).toContain("I will count");
     expect(frame).toContain("exec");
     expect(frame).toContain("Mission completed");
     unmount();
   });
 
-  it("hides thoughts unless verbose is on when they arrive", async () => {
+  it("flushes streamed decision text to history on mission-start", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("Do Y");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    runner.calls[0].onEvent({ type: "message-delta", delta: "On it, " });
+    runner.calls[0].onEvent({ type: "message-delta", delta: "starting now." });
+    runner.calls[0].onEvent({ type: "mission-start", mission: "Do Y", planTasks: [] });
+    await tick();
+    const frame = lastFrame() ?? "";
+    // Displayed once, never disappears: the streamed intro joins history.
+    expect(frame).toContain("On it, starting now.");
+    expect(frame).toContain("Mission started");
+    unmount();
+  });
+
+  it("shows thought first lines, full thoughts only when verbose", async () => {
     const runner = makeRunner();
     const { lastFrame, stdin, unmount } = render(
       <App runner={runner} agentName="Employee" connectionLabel="test" />,
@@ -67,15 +87,17 @@ describe("TUI App", () => {
     await tick();
     stdin.write("\r");
     await tick();
-    runner.calls[0].onEvent({ type: "thought", text: "muted monologue" });
+    runner.calls[0].onEvent({ type: "thought", text: "first line\nsecond line" });
     await tick();
-    expect(lastFrame() ?? "").not.toContain("muted monologue");
-    stdin.write("\x16"); // Ctrl+V: history stays append-only, past stays muted
+    expect(lastFrame() ?? "").toContain("first line");
+    expect(lastFrame() ?? "").not.toContain("second line");
+    stdin.write("\x16"); // Ctrl+V: history stays append-only, past stays short
     await tick();
-    expect(lastFrame() ?? "").not.toContain("muted monologue");
-    runner.calls[0].onEvent({ type: "thought", text: "visible monologue" });
+    expect(lastFrame() ?? "").not.toContain("second line");
+    runner.calls[0].onEvent({ type: "thought", text: "full head\nfull tail" });
     await tick();
-    expect(lastFrame() ?? "").toContain("visible monologue");
+    expect(lastFrame() ?? "").toContain("full head");
+    expect(lastFrame() ?? "").toContain("full tail");
     unmount();
   });
 

@@ -302,6 +302,8 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
     });
   }, []);
   const [streaming, setStreaming] = useState("");
+  // Mirror of the live bubble for event-time flushes (refs read fresh inside callbacks).
+  const streamingRef = useRef("");
   const [selSugg, setSelSugg] = useState(0);
   // Image messages resolve async: chain them so two in a row keep order.
   const imageQueue = useRef(Promise.resolve());
@@ -328,8 +330,14 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
         return;
       }
       if (event.type === "mission-start") {
-        // The decision turn may have streamed thinking: a mission replaces it.
+        // The decision turn streamed thinking: flush it to history first so
+        // nothing displayed ever disappears, then clear the live bubble.
+        const said = streamingRef.current.trim();
+        streamingRef.current = "";
         setStreaming("");
+        if (said !== "") {
+          appendLines([makeLine("agent", said.split("\n").slice(0, 3).join("\n").slice(0, 300))]);
+        }
         // New mission, new plan: drop any stale checklist.
         liveTodosRef.current = [];
         setLiveTodos([]);
@@ -366,10 +374,12 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
         return;
       }
       if (event.type === "message-delta") {
-        setStreaming((prev) => (prev + event.delta).slice(-4000));
+        streamingRef.current = (streamingRef.current + event.delta).slice(-4000);
+        setStreaming(streamingRef.current);
         return;
       }
       if (event.type === "message") {
+        streamingRef.current = "";
         setStreaming("");
         if (event.text.includes("![") && event.text.includes("](")) {
           // Images resolve BEFORE append: history gains complete art, never
@@ -382,8 +392,14 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
         }
       }
       if (event.type === "thought") {
-        // Verbose filters at append time: history stays append-only.
-        if (verboseRef.current) appendLines(eventToLines(event));
+        // Every action is announced: the first line always joins history so
+        // work can be followed step by step; verbose shows the full thought.
+        if (verboseRef.current) {
+          appendLines(eventToLines(event));
+        } else {
+          const first = event.text.split("\n")[0].slice(0, 160).trim();
+          if (first !== "") appendLines([makeLine("thought", first)]);
+        }
         return;
       }
       if (event.type === "tool") {
@@ -425,6 +441,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
       appendLines([makeLine("user", clean)]);
       setInput("");
       setSuggestions([]);
+      streamingRef.current = "";
       setStreaming("");
       setRunning(true);
       void runner
