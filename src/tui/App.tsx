@@ -255,6 +255,13 @@ function RichText({ text }: { text: string }): React.JSX.Element {
   );
 }
 
+/** Live plan marker: the current step pulses, finished and queued steps stay steady. */
+export function planMarker(status: string, blinkOn: boolean): string {
+  if (status === "completed") return "\u2713 ";
+  if (status === "in_progress") return blinkOn ? "\u25b6 " : "\u25b7 ";
+  return "\u25cb ";
+}
+
 function LineView({ line, agentName }: { line: ChatLine; agentName: string }): React.JSX.Element {
   switch (line.kind) {
     case "user":
@@ -318,7 +325,6 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
   // Waiting indicator: seconds since launch, until the first real response.
   const [thinkSecs, setThinkSecs] = useState(0);
   const [blinkOn, setBlinkOn] = useState(true);
-  const [responded, setResponded] = useState(true);
   const runStartRef = useRef(0);
   // Missions typed while one runs wait here, visibly, and start on their own.
   const [queue, setQueue] = useState<string[]>([]);
@@ -361,8 +367,6 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
 
   const handleEvent = useCallback(
     (event: AgentLoopEvent) => {
-      // Any real response (not mere stream noise) ends the waiting indicator.
-      if (event.type !== "message-delta" && event.type !== "state") setResponded(true);
       if (event.type === "todos") {
         // The agent's own plan: replace the live checklist only.
         liveTodosRef.current = event.items;
@@ -479,7 +483,6 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
     (text: string) => {
       runStartRef.current = Date.now();
       setThinkSecs(0);
-      setResponded(false);
       appendLines([makeLine("user", text)]);
       setInput("");
       setSuggestions([]);
@@ -669,7 +672,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
       <Box borderStyle="single" borderTop={false} borderBottom={false} flexDirection="column" paddingX={1}>
         {running && (
           <Box>
-            <Text><Text color="cyan">{responded || blinkOn ? "\u25c6 " : "\u25c7 "}</Text><Text dimColor>Thinking ({thinkSecs}s)</Text></Text>
+            <Text><Text color="cyan">{blinkOn ? "\u25c6 " : "\u25c7 "}</Text><Text dimColor>Thinking ({thinkSecs}s)</Text></Text>
           </Box>
         )}
         {liveStep && (
@@ -685,7 +688,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
                 key={i}
                 color={t.status === "completed" ? "green" : t.status === "in_progress" ? "yellow" : "gray"}
               >
-                {t.status === "completed" ? "✓ " : t.status === "in_progress" ? "▶ " : "○ "}
+                {planMarker(t.status, blinkOn)}
                 {t.content}
               </Text>
             ))}

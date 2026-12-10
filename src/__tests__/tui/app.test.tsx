@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render } from "ink-testing-library";
 import { PNG } from "pngjs";
 
-import { App, type TuiRunner } from "../../tui/App.js";
+import { App, planMarker, type TuiRunner } from "../../tui/App.js";
 import { makeLine } from "../../tui/lines.js";
 import type { AgentLoopEvent } from "../../agent/loop-events.js";
 
@@ -470,8 +470,19 @@ describe("TUI App", () => {
     calls[0]?.onEvent({ type: "tool", name: "exec", args: {} });
     await tick();
     expect(lastFrame() ?? "").toContain("Thinking (");
-    expect(lastFrame() ?? "").toContain("◆");
+    expect(lastFrame() ?? "").toMatch(/[◆◇]/);
     release();
     unmount();
+  });
+});
+
+describe("planMarker", () => {
+  it("pulses only the in-progress step", () => {
+    expect(planMarker("completed", true)).toBe("✓ ");
+    expect(planMarker("completed", false)).toBe("✓ ");
+    expect(planMarker("in_progress", true)).toBe("▶ ");
+    expect(planMarker("in_progress", false)).toBe("▷ ");
+    expect(planMarker("pending", true)).toBe("○ ");
+    expect(planMarker("pending", false)).toBe("○ ");
   });
 });
