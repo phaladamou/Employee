@@ -26,6 +26,13 @@ describe("eventToLines", () => {
     expect(eventToLines({ type: "error", message: "x" })[0].kind).toBe("error");
   });
 
+  it("renders interruption as neutral info, never success", () => {
+    const lines = eventToLines({ type: "mission-interrupted" });
+    expect(lines).toHaveLength(1);
+    expect(lines[0].kind).toBe("info");
+    expect(lines[0].text).toBe("Mission interrupted.");
+  });
+
   it("renders agent messages", () => {
     const lines = eventToLines({ type: "message", text: "Hello there" });
     expect(lines).toHaveLength(1);

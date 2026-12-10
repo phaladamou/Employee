@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { Box, Static, Text, useApp, useInput, useStdout } from "ink";
 import TextInput from "ink-text-input";
 
-import type { AgentLoopEvent } from "../agent/loop-events.js";
+import type { AgentLoopEvent, TodoItem } from "../agent/loop-events.js";
 import { resolveMessageImages } from "./image.js";
 import { eventToLines, makeLine, type ChatLine } from "./lines.js";
 import { parseInlineMarkdown, parseTableBlock, tableWidths, truncateCell, type MdTable } from "./markdown.js";
@@ -281,6 +281,9 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
   // The running step lives in the small dynamic area and joins history on completion.
   const [liveStep, setLiveStep] = useState<StepBlock | null>(null);
   const liveStepRef = useRef<StepBlock | null>(null);
+  // The agent's own plan (set_plan): a live checklist, never rewritten history.
+  const [liveTodos, setLiveTodos] = useState<TodoItem[]>([]);
+  const liveTodosRef = useRef<TodoItem[]>([]);
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
   const [agentState, setAgentState] = useState("idle");
@@ -318,9 +321,40 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
 
   const handleEvent = useCallback(
     (event: AgentLoopEvent) => {
+      if (event.type === "todos") {
+        // The agent's own plan: replace the live checklist only.
+        liveTodosRef.current = event.items;
+        setLiveTodos(event.items);
+        return;
+      }
       if (event.type === "mission-start") {
         // The decision turn may have streamed thinking: a mission replaces it.
         setStreaming("");
+        // New mission, new plan: drop any stale checklist.
+        liveTodosRef.current = [];
+        setLiveTodos([]);
+      }
+      if (event.type === "mission-completed" || event.type === "mission-interrupted") {
+        // Final snapshot: the finished plan joins history once, then clears.
+        const done = liveTodosRef.current;
+        liveTodosRef.current = [];
+        setLiveTodos([]);
+        if (done.length > 0) {
+          appendLines([
+            makeLine(
+              "info",
+              `Plan final :\n${done
+                .map((t) =>
+                  t.status === "completed"
+                    ? `✓ ${t.content}`
+                    : t.status === "in_progress"
+                      ? `▶ ${t.content}`
+                      : `○ ${t.content}`,
+                )
+                .join("\n")}`,
+            ),
+          ]);
+        }
       }
       if (event.type === "suggestions") {
         setSuggestions(event.items);
@@ -522,6 +556,20 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
         {liveStep && (
           <Box>
             <StepView step={liveStep} />
+          </Box>
+        )}
+        {liveTodos.length > 0 && (
+          <Box flexDirection="column" marginTop={1}>
+            {liveTodos.map((t, i) => (
+              <Text
+                // eslint-disable-next-line react/no-array-index-key
+                key={i}
+                color={t.status === "completed" ? "green" : t.status === "in_progress" ? "yellow" : "gray"}
+              >
+                {t.status === "completed" ? "✓ " : t.status === "in_progress" ? "▶ " : "○ "}
+                {t.content}
+              </Text>
+            ))}
           </Box>
         )}
         {streaming !== "" && (

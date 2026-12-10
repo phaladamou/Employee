@@ -33,10 +33,16 @@ function shortArgs(args: Record<string, unknown>): string {
 export function eventToLines(event: AgentLoopEvent): ChatLine[] {
   switch (event.type) {
     case "mission-start":
+      if (event.planTasks.length === 0) return [makeLine("info", "Mission started")];
       return [
         makeLine("info", `Mission started (${event.planTasks.length} task${event.planTasks.length === 1 ? "" : "s"})`),
         ...event.planTasks.slice(0, 5).map((t) => makeLine("info", `  • ${t.slice(0, 120)}`)),
       ];
+    case "todos":
+      // Live plan area, not history: the App renders it in place.
+      return [];
+    case "verify":
+      return [makeLine("info", event.text)];
     case "thought":
       return [makeLine("thought", event.text)];
     case "tool":
@@ -55,6 +61,8 @@ export function eventToLines(event: AgentLoopEvent): ChatLine[] {
       return [makeLine("success", `Task done: ${event.description.slice(0, 140)}`)];
     case "mission-completed":
       return [makeLine("success", "Mission completed.")];
+    case "mission-interrupted":
+      return [makeLine("info", "Mission interrupted.")];
     case "message":
       return [makeLine("agent", event.text)];
     case "message-delta":
