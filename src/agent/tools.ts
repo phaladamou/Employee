@@ -183,7 +183,10 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
     },
     {
       name: "write_file",
-      description: "Write content to a file in your sandbox.",
+      description:
+        "Write content to a file in your sandbox. Writable roots: " +
+        writableRoots().join(", ") +
+        ". Outside these roots write_file is BLOCKED: use an exec heredoc directly instead, never try write_file there.",
       category: "vm",
       riskLevel: "caution",
       parameters: {

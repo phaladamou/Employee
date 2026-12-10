@@ -60,4 +60,14 @@ describe("write_file confinement", () => {
     expect(written).toHaveLength(1);
     expect(written[0][0]).toBe(path.resolve(target));
   });
+
+  it("advertises writable roots and the heredoc rule up front", () => {
+    const tools = createBuiltinTools("test");
+    const desc = tools.find((t) => t.name === "write_file")?.description || "";
+    const home = path.resolve(process.env.USERPROFILE || process.env.HOME || "/root");
+    expect(desc).toContain("Writable roots:");
+    expect(desc).toContain(home);
+    expect(desc).toContain("BLOCKED");
+    expect(desc).toContain("exec heredoc");
+  });
 });
