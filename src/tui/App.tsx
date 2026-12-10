@@ -102,7 +102,7 @@ function StepView({ step }: { step: StepBlock }): React.JSX.Element {
       </Text>
     );
   }
-  return <Text dimColor>◆ ✓ {step.tool} · {step.durationMs}ms</Text>;
+  return <Text color="green">◆ ✓ {step.tool} · {step.durationMs}ms</Text>;
 }
 
 type RichBlock =
