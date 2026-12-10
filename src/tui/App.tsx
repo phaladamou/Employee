@@ -96,9 +96,9 @@ function StepView({ step }: { step: StepBlock }): React.JSX.Element {
   }
   if (step.status === "fail") {
     const firstLine = step.output.split("\n")[0]?.slice(0, 120) ?? "";
-    return <Text color="red">✗ {step.tool} · {step.durationMs}ms · {firstLine}</Text>;
+    return <Text color="red">◆ ✗ {step.tool} · {step.durationMs}ms · {firstLine}</Text>;
   }
-  return <Text dimColor>✓ {step.tool} · {step.durationMs}ms</Text>;
+  return <Text dimColor>◆ ✓ {step.tool} · {step.durationMs}ms</Text>;
 }
 
 type RichBlock =
@@ -250,6 +250,7 @@ function LineView({ line, agentName }: { line: ChatLine; agentName: string }): R
     case "agent":
       return (
         <Text>
+          <Text color="cyan">◆ </Text>
           <Text bold>{agentName}: </Text>
           <RichText text={line.text} />
         </Text>
@@ -639,9 +640,9 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
       </Static>
 
       <Box borderStyle="single" borderTop={false} borderBottom={false} flexDirection="column" paddingX={1}>
-        {running && !responded && (
+        {running && (
           <Box>
-            <Text><Text color="cyan">{blinkOn ? "\u25c6 " : "\u25c7 "}</Text><Text dimColor>Thinking ({thinkSecs}s)</Text></Text>
+            <Text><Text color="cyan">{responded || blinkOn ? "\u25c6 " : "\u25c7 "}</Text><Text dimColor>Thinking ({thinkSecs}s)</Text></Text>
           </Box>
         )}
         {liveStep && (

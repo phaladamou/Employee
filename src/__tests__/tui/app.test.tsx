@@ -123,7 +123,8 @@ describe("TUI App", () => {
     const frame = lastFrame() ?? "";
     expect(frame).toContain("Employee: Hello");
     expect(frame).not.toContain("▍");
-    expect(frame).not.toMatch(/[◆◇]/);
+    expect(frame).toContain("◆ Employee: Hello");
+    expect(frame).not.toContain("◇");
     unmount();
   });
 
@@ -245,9 +246,9 @@ describe("TUI App", () => {
     runner.calls[0].onEvent({ type: "observation", tool: "write_file", success: false, output: "disk full", durationMs: 3 });
     await tick();
     const frame = lastFrame() ?? "";
-    expect(frame).toContain("✓ exec · 12ms");
+    expect(frame).toContain("◆ ✓ exec · 12ms");
     expect(frame).not.toContain("line1");
-    expect(frame).toContain("✗ write_file");
+    expect(frame).toContain("◆ ✗ write_file");
     unmount();
   });
 
@@ -424,7 +425,8 @@ describe("TUI App", () => {
     expect(lastFrame() ?? "").toMatch(/[\u25c6\u25c7]/);
     calls[0]?.onEvent({ type: "tool", name: "exec", args: {} });
     await tick();
-    expect(lastFrame() ?? "").not.toContain("Thinking (");
+    expect(lastFrame() ?? "").toContain("Thinking (");
+    expect(lastFrame() ?? "").toContain("◆");
     release();
     unmount();
   });
