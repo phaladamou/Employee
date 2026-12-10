@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Static, Text, useApp, useInput, useStdout } from "ink";
 import TextInput from "ink-text-input";
 
@@ -77,11 +77,17 @@ function shortArgs(args: Record<string, unknown>): string {
 
 /** A finished step collapses to one dim line; only the running step is expanded. */
 function StepView({ step }: { step: StepBlock }): React.JSX.Element {
+  const [blinkOn, setBlinkOn] = useState(true);
+  useEffect(() => {
+    if (step.status !== "running") return;
+    const timer = setInterval(() => setBlinkOn((v) => !v), 500);
+    return () => clearInterval(timer);
+  }, [step.status]);
   if (step.status === "running") {
     return (
       <Box flexDirection="column">
         <Text>
-          <Text color="cyan" blink>◆ </Text>
+          <Text color="cyan">{blinkOn ? "◆ " : "◇ "}</Text>
           <Text color="yellow">⚙ {step.tool}</Text>
           <Text dimColor> {step.args} …</Text>
         </Text>
