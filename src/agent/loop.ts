@@ -390,6 +390,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           emit?.({ type: "todos", items: session.todos });
         }
         if (toolName === "finish" && obs.success && session.finish) {
+          // Persist the delivery as the turn text so resumed sessions replay it.
+          turn.thinking = (session.finish as { summary: string }).summary || thinking;
           db.runTransaction(() => {
             db.insertTurn(turn);
           });
