@@ -414,14 +414,13 @@ describe("TUI App", () => {
     await tick();
     stdin.write("\r");
     await tick();
-    expect(lastFrame() ?? "").toContain("███");
-    expect(lastFrame() ?? "").toContain("(0s)");
+    expect(lastFrame() ?? "").toContain("Thinking (");
     calls[0]?.onEvent({ type: "message-delta", delta: "half" });
     await tick();
-    expect(lastFrame() ?? "").toContain("███");
+    expect(lastFrame() ?? "").toContain("Thinking (");
     calls[0]?.onEvent({ type: "tool", name: "exec", args: {} });
     await tick();
-    expect(lastFrame() ?? "").not.toContain("███");
+    expect(lastFrame() ?? "").not.toContain("Thinking (");
     release();
     unmount();
   });
