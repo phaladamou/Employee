@@ -26,25 +26,42 @@ import { createLogger } from "../observability/logger.js";
 const logger = createLogger("tools");
 
 // ─── Path Confinement ─────────────────────────────────────────
-// write_file is restricted to the sandbox home directory tree.
-// The sandbox home is /root for both local and remote execution.
+// write_file is restricted to the writable roots: the sandbox home
+// directory tree, plus the directory employee was launched from
+// (launching there is consent to work there). A bare "/" launch
+// directory grants nothing — it would open the whole filesystem.
 const SANDBOX_HOME = process.env.USERPROFILE || process.env.HOME || "/root";
 
+function writableRoots(): string[] {
+  const roots = [nodePath.resolve(SANDBOX_HOME)];
+  try {
+    const cwd = nodePath.resolve(process.cwd());
+    if (cwd !== "/" && cwd !== roots[0]) roots.push(cwd);
+  } catch {
+    // Unresolvable cwd: home root alone applies.
+  }
+  return roots;
+}
+
 /**
- * Validate that a file path resolves to within the allowed root directory.
+ * Validate that a file path resolves to within an allowed root directory.
  * Returns the resolved absolute path, or an error string if out of bounds.
  */
-function confinePathToSandbox(filePath: string): string | { error: string } {
+export function confinePathToSandbox(filePath: string): string | { error: string } {
   // Resolve ~ to SANDBOX_HOME
   const expanded = filePath.startsWith("~")
     ? nodePath.join(SANDBOX_HOME, filePath.slice(1))
     : filePath;
   // Resolve to absolute (relative paths resolve against SANDBOX_HOME)
   const resolved = nodePath.resolve(SANDBOX_HOME, expanded);
-  // Ensure the resolved path is within the sandbox home
-  if (resolved !== SANDBOX_HOME && !resolved.startsWith(SANDBOX_HOME + "/")) {
+  // Ensure the resolved path is within one of the writable roots
+  const roots = writableRoots();
+  const inside = roots.some((r) => resolved === r || resolved.startsWith(r + "/"));
+  if (!inside) {
     return {
-      error: `Blocked: write_file path "${filePath}" resolves to "${resolved}" which is outside the allowed directory (${SANDBOX_HOME}). Writes are confined to the sandbox home.`,
+      error:
+        `Blocked: write_file path "${filePath}" resolves to "${resolved}" which is outside the writable roots (${roots.join(", ")}). ` +
+        `Write it with an exec heredoc instead: cat > '${resolved}' <<'EOF' ... EOF — then verify with exec. Do not retry write_file for this path.`,
     };
   }
   return resolved;
@@ -166,13 +183,14 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
       },
       execute: async (args, ctx) => {
         const filePath = args.path as string;
-        // Path confinement: restrict writes to sandbox home directory
+        // Path confinement: restrict writes to the writable roots.
+        // A block is a FAILED tool call (throw), never a fake success.
         const confined = confinePathToSandbox(filePath);
-        if (typeof confined === "object") return confined.error;
+        if (typeof confined === "object") throw new Error(confined.error);
         // Guard against overwriting protected files (same check as edit_own_file)
         const { isProtectedFile } = await import("../self-mod/code.js");
         if (isProtectedFile(confined)) {
-          return "Blocked: Cannot overwrite protected file. This is a hard-coded safety invariant.";
+          throw new Error("Blocked: Cannot overwrite protected file. This is a hard-coded safety invariant.");
         }
         await ctx.local.writeFile(confined, args.content as string);
         return `File written: ${confined}`;

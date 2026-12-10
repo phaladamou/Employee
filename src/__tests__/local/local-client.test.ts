@@ -42,4 +42,14 @@ describe("local exec", () => {
     const r = await run;
     expect(r.exitCode).toBe(0);
   });
+
+  it.runIf(process.platform !== "win32")("does not hang on commands that read stdin", async () => {
+    const local = createlocalClient({});
+    const start = Date.now();
+    const r = await local.exec("wc -l", 10000);
+    // Without an EOF on stdin, `wc -l` waits forever: this must return fast.
+    expect(Date.now() - start).toBeLessThan(9000);
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout.trim()).toBe("0");
+  }, 15000);
 });

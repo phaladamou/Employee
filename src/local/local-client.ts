@@ -20,7 +20,7 @@ export function createlocalClient(config: any) {
       const shell = detectShell(command);
       const timeout = timeoutMs || 10000;
       return await new Promise((resolve) => {
-        exec(command, { timeout, encoding: "utf-8", shell }, (err: any, stdout: string, stderr: string) => {
+        const child = exec(command, { timeout, encoding: "utf-8", shell }, (err: any, stdout: string, stderr: string) => {
           if (!err) {
             resolve({ stdout: stdout || "", stderr: stderr || "", exitCode: 0 });
             return;
@@ -34,6 +34,9 @@ export function createlocalClient(config: any) {
           }
           resolve({ stdout: out, stderr: errText, exitCode: typeof err.code === "number" ? err.code : 1 });
         });
+        // Close stdin right away: a command that reads stdin (bare `wc -l`,
+        // `cat` with no file) must see EOF and exit, not hang until timeout.
+        try { child.stdin?.end(); } catch { /* stdin already closed */ }
       });
     },
     
