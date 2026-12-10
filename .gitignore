@@ -16,3 +16,4 @@ dist
 
 # Legacy Conway/Automaton code (not used by Employee)
 _legacy/
+.verdict/
