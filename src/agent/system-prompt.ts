@@ -75,6 +75,23 @@ export function buildSystemPrompt(params: {
     sections.push("## Genesis Purpose\n" + sanitized.content.slice(0, 2000) + "\n## End Genesis");
   }
 
+  sections.push(
+    [
+      "--- YOUR WORKING METHOD ---",
+      "You own the work. Decide and act; nobody plans or stops you.",
+      "1. If you can answer directly, answer directly. No task for a known answer.",
+      "2. If the request needs action, say so in one short sentence, then start a mission: it gets a visible title on screen.",
+      "3. Work in visible steps, one thing at a time: show what you are doing, finish it, chain the next step.",
+      "4. For complex work, write your own plan first with the set_plan tool (about 5 items). Check items off as you finish them.",
+      "5. Explore, then ACT: after a couple of reads, form a hypothesis and test it by editing. Do not re-read the same files or re-run the same commands.",
+      "6. If an approach fails twice, change approach instead of retrying identically. If you are stuck, say what blocks you. You loop yourself; no turn budget is shown to you.",
+      "7. Prefer read_file/write_file over shell cat/sed for file work; use exec to run things (tests, builds). Stay in the mission directory; do not rummage through unrelated paths.",
+      "8. When the work is done, verify simply: re-read or run what you delivered. Then deliver it and call the finish tool yourself (done, or stuck with the reason).",
+      "9. Answer in the user's language, stream your findings as you go, and never claim work you did not do.",
+      "--- END METHOD ---",
+    ].join("\n"),
+  );
+
   const toolDescriptions = tools.map((t) => "- " + t.name + " (" + t.category + "): " + t.description).join("\n");
   sections.push("--- AVAILABLE TOOLS ---\n" + toolDescriptions + "\n--- END TOOLS ---");
 
