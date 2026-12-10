@@ -275,6 +275,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   // Churn mirror: set_plan rewrites without anything getting finished.
   let setPlanCalls = 0;
   let completedAtLastSetPlan = 0;
+  // Progress mirror: completed count frozen while tools keep running.
+  let lastDoneCount = 0;
+  let noProgressTurns = 0;
 
   while (running) {
     if (options.shouldCancel?.()) {
@@ -437,6 +440,26 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
               "Your method: work the plan instead of rewriting it; call set_plan only to check items off.";
           }
           completedAtLastSetPlan = completedNow;
+        }
+        const doneNow = session.todos.filter((t) => t.status === "completed").length;
+        if (session.todos.length > 0) {
+          if (doneNow === lastDoneCount) {
+            noProgressTurns += 1;
+          } else {
+            noProgressTurns = 0;
+            lastDoneCount = doneNow;
+          }
+          if (noProgressTurns >= 10) {
+            feedback +=
+              "\nNote: no plan item has been checked off for " +
+              noProgressTurns +
+              " turns (" +
+              doneNow +
+              "/" +
+              session.todos.length +
+              " done). " +
+              "Your method: stop re-verifying, change approach or call finish(stuck) with the reason.";
+          }
         }
         const activeSig = session.todos
           .filter((t) => t.status === "in_progress")

@@ -558,4 +558,31 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("progress mirror shows when nothing gets checked off for ten turns", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = { exec: async () => ({ stdout: "same state", stderr: "", exitCode: 0 }) };
+      const inference = scriptedInference([
+        toolTurn("set_plan", { todos: [{ content: "Step one", status: "completed" }, { content: "Step two", status: "in_progress" }] }, "Planned."),
+        ...Array.from({ length: 10 }, (_, i) => toolTurn("exec", { command: "check-" + i }, "Checking.")),
+        toolTurn("finish", { status: "done", summary: "Done after the mirror." }, "Done."),
+        textTurn("1. A\\n2. B"),
+      ]);
+      inbox(db, "m15", "Verify the thing");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const inputs = db.getRecentTurns(20).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("no plan item has been checked off for 10 turns"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
 });
