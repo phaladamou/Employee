@@ -1,559 +1,383 @@
-import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { createDatabase } from "../../state/database.js";
 import { runAgentLoop } from "../../agent/loop.js";
 import type { AgentLoopEvent } from "../../agent/loop-events.js";
-import { createDatabase } from "../../state/database.js";
-import type { InferenceClient, InferenceResponse } from "../../types.js";
+import type { InferenceClient } from "../../types.js";
 
-function tempDbPath(): string {
-  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), "employee-loop-test-")), "test.db");
-}
-
-function toolTurn(name: string, args: Record<string, unknown>, thinking: string): InferenceResponse {
+function toolTurn(name: string, args: Record<string, unknown>, thinking: string) {
   return {
-    id: "t",
+    id: "t-" + Math.random(),
     model: "fake",
-    message: { role: "assistant", content: thinking },
-    toolCalls: [{ id: "c1", type: "function", function: { name, arguments: JSON.stringify(args) } }],
+    message: { role: "assistant", content: thinking, tool_calls: [{ id: "c1", name, arguments: args }] },
     usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
-    finishReason: "tool_calls",
+    thinking,
+    toolCalls: [{ name, arguments: args }],
   };
 }
 
-function textTurn(text: string): InferenceResponse {
+function textTurn(text: string) {
   return {
-    id: "t",
+    id: "t-" + Math.random(),
     model: "fake",
     message: { role: "assistant", content: text },
-    toolCalls: undefined,
     usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
-    finishReason: "stop",
+    thinking: text,
+    toolCalls: [],
   };
 }
 
-function scriptedInference(script: InferenceResponse[]): InferenceClient {
+function scriptedInference(script: unknown[]): InferenceClient {
   return {
-    chat: async () => script.shift() ?? textTurn("done"),
+    chat: async () => (script.shift() ?? textTurn("done")) as never,
     setLowComputeMode: () => {},
     getDefaultModel: () => "fake",
   };
 }
 
+function tempDbPath(): string {
+  return path.join(os.tmpdir(), "employee-loop-test-" + Math.random().toString(36).slice(2), "test.db");
+}
+
+function testIdentity() {
+  return {
+    name: "Employee",
+    address: "local",
+    creatorAddress: "local",
+    sandboxId: "test",
+    apiKey: "",
+    createdAt: new Date().toISOString(),
+  };
+}
+
+function testConfig() {
+  return { name: "Employee", genesisPrompt: "x", dbPath: ":memory:" } as never;
+}
+
+function inbox(db: { insertInboxMessage: (m: Record<string, string>) => void }, id: string, content: string) {
+  db.insertInboxMessage({
+    id,
+    from: "tester",
+    to: "Employee",
+    content,
+    signedAt: new Date().toISOString(),
+    createdAt: new Date().toISOString(),
+  });
+}
+
 describe("runAgentLoop chaining", () => {
-  it("chains tools and finishes on a text-only closing turn", async () => {
+  it("billing failures at decision time are guided, not dumped raw", async () => {
     const db = createDatabase(tempDbPath());
     try {
-      const execCalls: string[] = [];
-      const localStub = {
-        exec: async (command: string) => {
-          execCalls.push(command);
-          return { stdout: "exit_code: 0\nstdout: hi", stderr: "", exitCode: 0 };
+      const inference: InferenceClient = {
+        chat: async () => {
+          throw new Error("Inference stream failed: HTTP 402");
         },
+        setLowComputeMode: () => {},
+        getDefaultModel: () => "fake",
       };
-      const inference = scriptedInference([
-        toolTurn("exec", { command: "echo one" }, "First action."),
-        toolTurn("exec", { command: "echo two" }, "Second action."),
-        textTurn("Both echoes ran successfully."),
-        textTurn("DONE - both echoes verified in tool output."),
-        textTurn("1. Do A\n2. Do B\n3. Do C"), // suggestions call
-      ]);
-      db.insertInboxMessage({
-        id: "m1",
-        from: "tester",
-        to: "Employee",
-        content: "Create two echoes",
-        signedAt: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-      });
+      inbox(db, "m7", "Do something");
       const events: AgentLoopEvent[] = [];
       await runAgentLoop({
-        identity: { name: "Employee", address: "local", creatorAddress: "local", sandboxId: "test", apiKey: "", createdAt: new Date().toISOString() },
-        config: { name: "Employee", genesisPrompt: "x", dbPath: ":memory:" } as never,
+        identity: testIdentity(),
+        config: testConfig(),
         db,
-        local: localStub as never,
+        local: {} as never,
         inference,
         skills: [],
         onEvent: (e) => events.push(e),
       });
-      expect(execCalls).toHaveLength(2);
-      expect(events.some((e) => e.type === "mission-completed")).toBe(true);
-      const msg = events.find((e) => e.type === "message");
-      expect(msg?.type === "message" ? msg.text : "").toContain("Both echoes ran");
-      expect(events.some((e) => e.type === "suggestions")).toBe(true);
+      expect(events.some((e) => e.type === "error")).toBe(false);
+      const msg = events.find((e) => e.type === "message") as { text: string } | undefined;
+      expect(msg?.text || "").toContain("402");
+      expect(msg?.text || "").toContain("solde");
     } finally {
       db.close();
     }
   });
 
-  it("caps post-plan chaining then closes with a summary", async () => {
+  it("answers directly when no action is needed", async () => {
     const db = createDatabase(tempDbPath());
     try {
-      let execCalls = 0;
-      const localStub = {
-        exec: async () => {
-          execCalls += 1;
-          return { stdout: "exit_code: 0\nstdout: hi", stderr: "", exitCode: 0 };
-        },
-      };
-      const inference = scriptedInference([
-        toolTurn("exec", { command: "echo 1" }, "One."),
-        toolTurn("exec", { command: "echo 2" }, "Two."),
-        toolTurn("exec", { command: "echo 3" }, "Three."),
-        textTurn("DONE - all three verified."),
-        textTurn("Closing summary here."),
-        textTurn("1. A\n2. B\n3. C"), // suggestions call
-      ]);
-      db.insertInboxMessage({
-        id: "m3",
-        from: "tester",
-        to: "Employee",
-        content: "Create echoes",
-        signedAt: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-      });
+      const localStub = { exec: async () => ({ stdout: "", stderr: "", exitCode: 0 }) };
+      const inference = scriptedInference([textTurn("I am Employee."), textTurn("1. A\n2. B")]);
+      inbox(db, "m1", "What is your name?");
       const events: AgentLoopEvent[] = [];
       await runAgentLoop({
-        identity: { name: "Employee", address: "local", creatorAddress: "local", sandboxId: "test", apiKey: "", createdAt: new Date().toISOString() },
-        config: { name: "Employee", genesisPrompt: "x", dbPath: ":memory:" } as never,
+        identity: testIdentity(),
+        config: testConfig(),
         db,
         local: localStub as never,
         inference,
         skills: [],
         onEvent: (e) => events.push(e),
       });
-      // 1 plan tool + 2 extra chained tools, then forced honest close.
-      expect(execCalls).toBe(3);
-      expect(events.some((e) => e.type === "mission-completed")).toBe(true);
       const msg = events.find((e) => e.type === "message");
-      expect(msg?.type === "message" ? msg.text : "").toContain("Closing summary");
-    } finally {
-      db.close();
-    }
-  });
-
-  it("completes immediately when the agent answers without tools", async () => {
-    const db = createDatabase(tempDbPath());
-    try {
-      let execCalls = 0;
-      const localStub = {
-        exec: async () => {
-          execCalls += 1;
-          return { stdout: "x", stderr: "", exitCode: 0 };
-        },
-      };
-      const inference = scriptedInference([
-        textTurn("It is blue, obviously."),
-        textTurn("1. A\n2. B\n3. C"), // suggestions call
-      ]);
-      db.insertInboxMessage({
-        id: "m4",
-        from: "tester",
-        to: "Employee",
-        content: "the sky is blue",
-        signedAt: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-      });
-      const events: AgentLoopEvent[] = [];
-      await runAgentLoop({
-        identity: { name: "Employee", address: "local", creatorAddress: "local", sandboxId: "test", apiKey: "", createdAt: new Date().toISOString() },
-        config: { name: "Employee", genesisPrompt: "x", dbPath: ":memory:" } as never,
-        db,
-        local: localStub as never,
-        inference,
-        skills: [],
-        onEvent: (e) => events.push(e),
-      });
-      expect(execCalls).toBe(0);
-      // Agent-first: a tool-less answer is conversational, not a mission.
+      expect(msg?.type === "message" ? msg.text : "").toContain("I am Employee");
       expect(events.some((e) => e.type === "mission-start")).toBe(false);
       expect(events.some((e) => e.type === "mission-completed")).toBe(false);
-      const msg = events.find((e) => e.type === "message");
-      expect(msg?.type === "message" ? msg.text : "").toContain("It is blue");
-    } finally {
-      db.close();
-    }
-  });
-
-  it("continues working when the judge rejects the close", async () => {
-    const db = createDatabase(tempDbPath());
-    try {
-      let execCalls = 0;
-      const localStub = {
-        exec: async () => {
-          execCalls += 1;
-          return { stdout: "exit_code: 0\nstdout: hi", stderr: "", exitCode: 0 };
-        },
-      };
-      const inference = scriptedInference([
-        toolTurn("exec", { command: "echo 1" }, "One."),
-        textTurn("Claiming done early."),
-        textTurn("CONTINUE - no proof quoted."),
-        toolTurn("exec", { command: "echo 2" }, "Verifying."),
-        textTurn("Now truly done."),
-        textTurn("DONE - verified in output."),
-        textTurn("1. A\n2. B\n3. C"), // suggestions call
-      ]);
-      db.insertInboxMessage({
-        id: "m5",
-        from: "tester",
-        to: "Employee",
-        content: "Create echoes",
-        signedAt: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-      });
-      const events: AgentLoopEvent[] = [];
-      await runAgentLoop({
-        identity: { name: "Employee", address: "local", creatorAddress: "local", sandboxId: "test", apiKey: "", createdAt: new Date().toISOString() },
-        config: { name: "Employee", genesisPrompt: "x", dbPath: ":memory:" } as never,
-        db,
-        local: localStub as never,
-        inference,
-        skills: [],
-        onEvent: (e) => events.push(e),
-      });
-      expect(execCalls).toBe(2);
-      expect(events.some((e) => e.type === "mission-completed")).toBe(true);
-      const msg = events.find((e) => e.type === "message");
-      expect(msg?.type === "message" ? msg.text : "").toContain("Now truly done");
-    } finally {
-      db.close();
-    }
-  });
-
-  it("stops after 5 text turns without tool progress", async () => {
-    const db = createDatabase(tempDbPath());
-    try {
-      let execCalls = 0;
-      const localStub = {
-        exec: async () => {
-          execCalls += 1;
-          return { stdout: "exit_code: 0\nstdout: hi", stderr: "", exitCode: 0 };
-        },
-      };
-      const script = [toolTurn("exec", { command: "echo 1" }, "One.")];
-      for (let i = 0; i < 5; i++) {
-        script.push(textTurn("Still thinking " + i + "."));
-        script.push(textTurn("CONTINUE - keep going."));
-      }
-      script.push(textTurn("1. A\n2. B\n3. C")); // suggestions call
-      const inference = scriptedInference(script);
-      db.insertInboxMessage({
-        id: "m6",
-        from: "tester",
-        to: "Employee",
-        content: "Create echoes",
-        signedAt: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-      });
-      const events: AgentLoopEvent[] = [];
-      await runAgentLoop({
-        identity: { name: "Employee", address: "local", creatorAddress: "local", sandboxId: "test", apiKey: "", createdAt: new Date().toISOString() },
-        config: { name: "Employee", genesisPrompt: "x", dbPath: ":memory:" } as never,
-        db,
-        local: localStub as never,
-        inference,
-        skills: [],
-        onEvent: (e) => events.push(e),
-      });
-      expect(execCalls).toBe(1);
-      expect(events.some((e) => e.type === "mission-completed")).toBe(false);
-      const msg = events.find((e) => e.type === "message");
-      expect(msg?.type === "message" ? msg.text : "").toContain("stalled");
-    } finally {
-      db.close();
-    }
-  });
-
-  it("never completes when tools keep failing", async () => {
-    const db = createDatabase(tempDbPath());
-    try {
-      let execCalls = 0;
-      const localStub = {
-        exec: async () => {
-          execCalls += 1;
-          return { stdout: "", stderr: "boom", exitCode: 1 };
-        },
-      };
-      const inference = scriptedInference([
-        toolTurn("exec", { command: "fail" }, "Trying."),
-        ...Array.from({ length: 49 }, () =>
-          toolTurn("exec", { command: "fail" }, "Again."),
-        ),
-        textTurn("1. A\n2. B\n3. C"), // suggestions call
-      ]);
-      db.insertInboxMessage({
-        id: "m2",
-        from: "tester",
-        to: "Employee",
-        content: "Create the thing",
-        signedAt: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-      });
-      const events: AgentLoopEvent[] = [];
-      await runAgentLoop({
-        identity: { name: "Employee", address: "local", creatorAddress: "local", sandboxId: "test", apiKey: "", createdAt: new Date().toISOString() },
-        config: { name: "Employee", genesisPrompt: "x", dbPath: ":memory:" } as never,
-        db,
-        local: localStub as never,
-        inference,
-        skills: [],
-        onEvent: (e) => events.push(e),
-      });
-      expect(execCalls).toBe(50);
-      expect(events.some((e) => e.type === "mission-completed")).toBe(false);
-      expect(events.some((e) => e.type === "task-completed")).toBe(false);
-      const failMsg = events.find((e) => e.type === "message");
-      expect(failMsg?.type === "message" ? failMsg.text : "").toContain("unfinished tasks");
-    } finally {
-      db.close();
-    }
-  });
-
-  it("nudges the agent to write after 3 inspection-only execs", async () => {
-    const db = createDatabase(tempDbPath());
-    try {
-      const seenInputs: string[] = [];
-      const localStub = {
-        exec: async () => ({ stdout: "empty", stderr: "", exitCode: 0 }),
-      };
-      // "analyze" missions get a 3-task plan, so no close gate fires mid-run.
-      const script = [
-        toolTurn("exec", { command: "ls -la /tmp/work" }, "Looking."),
-        toolTurn("exec", { command: "find /tmp/work -type f" }, "Looking again."),
-        toolTurn("exec", { command: "ls /tmp/work && node --version" }, "Looking a third time."),
-        textTurn("DONE - verified by tool output."),
-        textTurn("DONE - judge agrees."),
-        textTurn("1. A\n2. B\n3. C"),
-      ];
-      const inference: InferenceClient = {
-        chat: async (messages) => {
-          seenInputs.push(messages.map((m) => String(m.content)).join("\n"));
-          return script.shift() ?? textTurn("done");
-        },
-        setLowComputeMode: () => {},
-        getDefaultModel: () => "fake",
-      };
-      db.insertInboxMessage({
-        id: "m7",
-        from: "tester",
-        to: "Employee",
-        content: "analyze and rebuild the work dir",
-        signedAt: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-      });
-      const events: AgentLoopEvent[] = [];
-      await runAgentLoop({
-        identity: { name: "Employee", address: "local", creatorAddress: "local", sandboxId: "test", apiKey: "", createdAt: new Date().toISOString() },
-        config: { name: "Employee", genesisPrompt: "x", dbPath: ":memory:" } as never,
-        db,
-        local: localStub as never,
-        inference,
-        skills: [],
-        onEvent: (e) => events.push(e),
-      });
-      expect(seenInputs.some((s) => s.includes("STOP INSPECTING"))).toBe(true);
-      expect(events.some((e) => e.type === "mission-completed")).toBe(true);
-    } finally {
-      db.close();
-    }
-  });
-
-  it("reports NOT verified when turns run out on an unproven plan", async () => {
-    const prev = process.env.EMPLOYEE_MAX_TURNS;
-    process.env.EMPLOYEE_MAX_TURNS = "3";
-    const db = createDatabase(tempDbPath());
-    try {
-      const localStub = {
-        exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }),
-      };
-      const inference = scriptedInference([
-        toolTurn("exec", { command: "echo 1" }, "One."),
-        toolTurn("exec", { command: "echo 2" }, "Two."),
-        toolTurn("exec", { command: "echo 3" }, "Three."),
-        textTurn("CONTINUE - nothing proven yet."),
-        textTurn("CONTINUE - still nothing proven."),
-        textTurn("1. A\n2. B\n3. C"),
-      ]);
-      db.insertInboxMessage({
-        id: "m8",
-        from: "tester",
-        to: "Employee",
-        content: "Create echoes",
-        signedAt: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-      });
-      const events: AgentLoopEvent[] = [];
-      await runAgentLoop({
-        identity: { name: "Employee", address: "local", creatorAddress: "local", sandboxId: "test", apiKey: "", createdAt: new Date().toISOString() },
-        config: { name: "Employee", genesisPrompt: "x", dbPath: ":memory:" } as never,
-        db,
-        local: localStub as never,
-        inference,
-        skills: [],
-        onEvent: (e) => events.push(e),
-      });
-      expect(events.some((e) => e.type === "mission-completed")).toBe(false);
-      const msg = events.find((e) => e.type === "message");
-      expect(msg?.type === "message" ? msg.text : "").toContain("Mission NOT verified");
       expect(events.some((e) => e.type === "suggestions")).toBe(true);
+      expect(db.getRecentTurns(10)).toHaveLength(1);
     } finally {
-      if (prev === undefined) delete process.env.EMPLOYEE_MAX_TURNS;
-      else process.env.EMPLOYEE_MAX_TURNS = prev;
       db.close();
     }
   });
 
-  it("nudges the agent to write after 3 verify-state texts without writing", async () => {
+  it("runs an agent-driven mission to finish(done) with verified artifacts", async () => {
     const db = createDatabase(tempDbPath());
     try {
-      const seenInputs: string[] = [];
+      let execCalls = 0;
       const localStub = {
-        exec: async () => ({ stdout: "empty", stderr: "", exitCode: 0 }),
-      };
-      const verifyText = "I'll verify the actual state first, then build what's missing.";
-      const script = [
-        toolTurn("exec", { command: "ls /tmp/work" }, "Looking."),
-        textTurn(verifyText),
-        toolTurn("exec", { command: "cd /tmp/work && find . -type f" }, "Looking again."),
-        textTurn(verifyText),
-        toolTurn("exec", { command: "ls /tmp/work" }, "Looking a third time."),
-        textTurn(verifyText),
-        textTurn("CONTINUE - keep working."),
-        toolTurn("exec", { command: "ls /tmp/work" }, "Final check."),
-      ];
-      const inference: InferenceClient = {
-        chat: async (messages) => {
-          seenInputs.push(messages.map((m) => String(m.content)).join("\n"));
-          return script.shift() ?? textTurn("done");
+        exec: async () => {
+          execCalls += 1;
+          return { stdout: "OK /tmp/x-artifact.txt", stderr: "", exitCode: 0 };
         },
-        setLowComputeMode: () => {},
-        getDefaultModel: () => "fake",
       };
-      db.insertInboxMessage({
-        id: "m9",
-        from: "tester",
-        to: "Employee",
-        content: "analyze and rebuild the work dir",
-        signedAt: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-      });
+      const inference = scriptedInference([
+        toolTurn(
+          "set_plan",
+          { todos: [{ content: "Write file", status: "in_progress" }, { content: "Verify", status: "pending" }] },
+          "Planning.",
+        ),
+        toolTurn("exec", { command: "echo hi" }, "Writing."),
+        toolTurn("finish", { status: "done", summary: "File written and verified." }, "Done."),
+        textTurn("1. A\n2. B"),
+      ]);
+      inbox(db, "m2", "Create /tmp/x-artifact.txt with hello");
       const events: AgentLoopEvent[] = [];
       await runAgentLoop({
-        identity: { name: "Employee", address: "local", creatorAddress: "local", sandboxId: "test", apiKey: "", createdAt: new Date().toISOString() },
-        config: { name: "Employee", genesisPrompt: "x", dbPath: ":memory:" } as never,
+        identity: testIdentity(),
+        config: testConfig(),
         db,
         local: localStub as never,
         inference,
         skills: [],
         onEvent: (e) => events.push(e),
       });
-      expect(seenInputs.some((s) => s.includes("STOP VERIFYING AND WRITE"))).toBe(true);
+      expect(events.some((e) => e.type === "mission-start")).toBe(true);
+      const todos = events.find((e) => e.type === "todos");
+      expect(todos?.type === "todos" ? todos.items : []).toEqual([
+        { content: "Write file", status: "in_progress" },
+        { content: "Verify", status: "pending" },
+      ]);
       expect(events.some((e) => e.type === "mission-completed")).toBe(true);
+      const msg = events.find((e) => e.type === "message");
+      expect(msg?.type === "message" ? msg.text : "").toContain("File written and verified.");
+      const verify = events.find((e) => e.type === "verify");
+      expect(verify?.type === "verify" ? verify.text : "").toContain("présent");
+      expect(events.some((e) => e.type === "suggestions")).toBe(true);
+      expect(execCalls).toBe(2);
+      const recent = db.getRecentTurns(10);
+      expect(recent.some((t) => (t.input || "").includes("- [>] Write file"))).toBe(true);
     } finally {
       db.close();
     }
   });
 
-  it("keeps counting verify texts across empty promises without tools", async () => {
+  it("finish(stuck) delivers honestly with missing artifacts listed", async () => {
     const db = createDatabase(tempDbPath());
     try {
-      const seenInputs: string[] = [];
+      let execCalls = 0;
       const localStub = {
-        exec: async () => ({ stdout: "empty", stderr: "", exitCode: 0 }),
-      };
-      const verifyText = "I'll verify the actual state first, then build what's missing.";
-      const script = [
-        toolTurn("exec", { command: "ls /tmp/work" }, "Looking."),
-        textTurn(verifyText),
-        textTurn("I'll create everything now."),
-        toolTurn("exec", { command: "ls /tmp/work" }, "Looking again."),
-        textTurn(verifyText),
-        textTurn(verifyText),
-        toolTurn("exec", { command: "ls /tmp/work" }, "Looking a third time."),
-        textTurn("DONE - verified by tool output."),
-        textTurn("DONE - judge agrees."),
-        textTurn("1. A\n2. B\n3. C"),
-      ];
-      const inference: InferenceClient = {
-        chat: async (messages) => {
-          seenInputs.push(messages.map((m) => String(m.content)).join("\n"));
-          return script.shift() ?? textTurn("done");
+        exec: async () => {
+          execCalls += 1;
+          return { stdout: "MISSING /tmp/y-missing.txt", stderr: "", exitCode: 0 };
         },
-        setLowComputeMode: () => {},
-        getDefaultModel: () => "fake",
       };
-      db.insertInboxMessage({
-        id: "m10",
-        from: "tester",
-        to: "Employee",
-        content: "analyze and rebuild the work dir",
-        signedAt: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-      });
+      const inference = scriptedInference([
+        toolTurn("finish", { status: "stuck", summary: "Blocked: cannot reach host." }, "Stuck."),
+        textTurn("1. A\n2. B"),
+      ]);
+      inbox(db, "m3", "Create /tmp/y-missing.txt");
       const events: AgentLoopEvent[] = [];
       await runAgentLoop({
-        identity: { name: "Employee", address: "local", creatorAddress: "local", sandboxId: "test", apiKey: "", createdAt: new Date().toISOString() },
-        config: { name: "Employee", genesisPrompt: "x", dbPath: ":memory:" } as never,
+        identity: testIdentity(),
+        config: testConfig(),
         db,
         local: localStub as never,
         inference,
         skills: [],
         onEvent: (e) => events.push(e),
       });
-      expect(seenInputs.some((s) => s.includes("STOP VERIFYING AND WRITE"))).toBe(true);
+      expect(events.some((e) => e.type === "mission-start")).toBe(true);
       expect(events.some((e) => e.type === "mission-completed")).toBe(true);
+      const msg = events.find((e) => e.type === "message");
+      expect(msg?.type === "message" ? msg.text : "").toContain("Blocked");
+      const verify = events.find((e) => e.type === "verify");
+      expect(verify?.type === "verify" ? verify.text : "").toContain("manquants");
+      expect(execCalls).toBe(1);
     } finally {
       db.close();
     }
   });
 
-  it("does not let scaffold busywork reset the inspection streak", async () => {
+  it("wakeup with nothing to do answers once and sleeps", async () => {
     const db = createDatabase(tempDbPath());
     try {
-      const seenInputs: string[] = [];
-      const localStub = {
-        exec: async () => ({ stdout: "ok", stderr: "", exitCode: 0 }),
-      };
-      const script = [
-        toolTurn("exec", { command: "ls /tmp/work" }, "Looking."),
-        toolTurn("exec", { command: "mkdir -p /tmp/work/src && ls /tmp/work" }, "Scaffolding."),
-        toolTurn("exec", { command: "cd /tmp/work && find . -type f" }, "Looking again."),
-        toolTurn("exec", { command: "ls /tmp/work" }, "Looking a third time."),
-        textTurn("DONE - verified by tool output."),
-        textTurn("DONE - judge agrees."),
-        textTurn("1. A\n2. B\n3. C"),
-      ];
-      const inference: InferenceClient = {
-        chat: async (messages) => {
-          seenInputs.push(messages.map((m) => String(m.content)).join("\n"));
-          return script.shift() ?? textTurn("done");
-        },
-        setLowComputeMode: () => {},
-        getDefaultModel: () => "fake",
-      };
-      db.insertInboxMessage({
-        id: "m11",
-        from: "tester",
-        to: "Employee",
-        content: "analyze and rebuild the work dir",
-        signedAt: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-      });
+      const localStub = { exec: async () => ({ stdout: "", stderr: "", exitCode: 0 }) };
+      const inference = scriptedInference([textTurn("All quiet.")]);
       const events: AgentLoopEvent[] = [];
       await runAgentLoop({
-        identity: { name: "Employee", address: "local", creatorAddress: "local", sandboxId: "test", apiKey: "", createdAt: new Date().toISOString() },
-        config: { name: "Employee", genesisPrompt: "x", dbPath: ":memory:" } as never,
+        identity: testIdentity(),
+        config: testConfig(),
         db,
         local: localStub as never,
         inference,
         skills: [],
         onEvent: (e) => events.push(e),
       });
-      expect(seenInputs.some((s) => s.includes("STOP INSPECTING"))).toBe(true);
+      const msg = events.find((e) => e.type === "message");
+      expect(msg?.type === "message" ? msg.text : "").toContain("All quiet");
+      expect(events.some((e) => e.type === "mission-start")).toBe(false);
+      expect(db.getRecentTurns(10)).toHaveLength(1);
+      const states = events.filter((e) => e.type === "state");
+      expect(states[states.length - 1]).toEqual({ type: "state", state: "sleeping" });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("hidden fuse stops runaway loops without ever telling the agent", async () => {
+    const prev = process.env.EMPLOYEE_FAILSAFE_TURNS;
+    process.env.EMPLOYEE_FAILSAFE_TURNS = "3";
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = { exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }) };
+      const inference = scriptedInference([
+        toolTurn("exec", { command: "echo 1" }, "One."),
+        textTurn("Still going."),
+        textTurn("Still going."),
+        textTurn("1. A\n2. B"),
+      ]);
+      inbox(db, "m5", "Do stuff forever");
+      const events: AgentLoopEvent[] = [];
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => events.push(e),
+      });
+      expect(db.getRecentTurns(10)).toHaveLength(3);
+      // Silent landing: no error, no budget words, neutral interruption.
+      expect(events.some((e) => e.type === "error")).toBe(false);
+      expect(events.some((e) => e.type === "mission-interrupted")).toBe(true);
+      expect(events.some((e) => e.type === "mission-completed")).toBe(false);
+      expect(events.some((e) => e.type === "suggestions")).toBe(true);
+      const texts = events.filter((e) => e.type === "message").map((e) => (e as { text: string }).text);
+      expect(texts.some((t) => t.includes("Still going"))).toBe(true);
+    } finally {
+      if (prev === undefined) delete process.env.EMPLOYEE_FAILSAFE_TURNS;
+      else process.env.EMPLOYEE_FAILSAFE_TURNS = prev;
+      db.close();
+    }
+  });
+
+  it("wrap nudge asks the agent to conclude itself before the hidden fuse", async () => {
+    const prev = process.env.EMPLOYEE_FAILSAFE_TURNS;
+    process.env.EMPLOYEE_FAILSAFE_TURNS = "12";
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = { exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }) };
+      const inference = scriptedInference([
+        toolTurn("exec", { command: "echo 1" }, "One."),
+        ...Array.from({ length: 14 }, (_, i) => textTurn("Still going " + i + ".")),
+        textTurn("1. A\n2. B"),
+      ]);
+      inbox(db, "m6", "Do stuff forever");
+      const events: AgentLoopEvent[] = [];
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => events.push(e),
+      });
+      // wrapTurns = max(10, 12-10) = 10: a turn input carries the wrap,
+      // with no numbers and no budget words.
+      const inputs = db.getRecentTurns(20).map((t) => t.input);
+      expect(inputs.some((i) => (i || "").includes("Conclude now"))).toBe(true);
+      expect(events.some((e) => e.type === "mission-interrupted")).toBe(true);
+      expect(events.some((e) => e.type === "error")).toBe(false);
+    } finally {
+      if (prev === undefined) delete process.env.EMPLOYEE_FAILSAFE_TURNS;
+      else process.env.EMPLOYEE_FAILSAFE_TURNS = prev;
+      db.close();
+    }
+  });
+
+  it("repetition mirror shows after the 3rd identical call, never blocks", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      let execCalls = 0;
+      const localStub = {
+        exec: async () => {
+          execCalls += 1;
+          return { stdout: "same output", stderr: "", exitCode: 0 };
+        },
+      };
+      const same = { command: "ls" };
+      const inference = scriptedInference([
+        toolTurn("exec", same, "One."),
+        toolTurn("exec", same, "Two."),
+        toolTurn("exec", same, "Three."),
+        toolTurn("finish", { status: "done", summary: "Saw the mirror, stopped." }, "Done."),
+        textTurn("1. A\n2. B"),
+      ]);
+      inbox(db, "m8", "List things");
+      const events: AgentLoopEvent[] = [];
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => events.push(e),
+      });
+      // All 3 identical calls ran (mirror, not block) and the 4th turn saw it.
+      expect(execCalls).toBe(3);
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("exact call has now run 3 times"))).toBe(true);
       expect(events.some((e) => e.type === "mission-completed")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("text turns during a mission show and continue without closing", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = { exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }) };
+      const inference = scriptedInference([
+        toolTurn("exec", { command: "echo 1" }, "One."),
+        textTurn("Halfway there, continuing."),
+        toolTurn("finish", { status: "done", summary: "Done after talking." }, "Done."),
+        textTurn("1. A\n2. B"),
+      ]);
+      inbox(db, "m6", "Say hi");
+      const events: AgentLoopEvent[] = [];
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => events.push(e),
+      });
+      const texts = events.filter((e) => e.type === "message").map((e) => (e as { text: string }).text);
+      expect(texts).toContain("Halfway there, continuing.");
+      expect(texts).toContain("Done after talking.");
+      expect(events.some((e) => e.type === "mission-completed")).toBe(true);
+      const verify = events.find((e) => e.type === "verify");
+      expect(verify?.type === "verify" ? verify.text : "").toContain("aucun livrable nommé");
     } finally {
       db.close();
     }
