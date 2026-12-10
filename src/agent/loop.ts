@@ -19,7 +19,7 @@ import { WorkingMemoryManager } from "../memory/working.js";
 import { MemoryManager } from "../memory/memory-manager.js";
 import { filterRelevantMemories } from "../memory/memory-filter.js";
 import { createPlan, getNextTask, markTaskCompleted, isPlanComplete, cleanMissionText, buildConfirmPrompt } from "../orchestration/mission-plan.js";
-import { judgeMissionDone } from "../orchestration/mission-judge.js";
+import { buildArtifactCheckCommand, extractArtifactPaths, judgeMissionDone, parseArtifactCheck } from "../orchestration/mission-judge.js";
 import { generateClosingSummary, generateFollowUps } from "../orchestration/suggestions.js";
 import type { AgentLoopEventHandler } from "./loop-events.js";
 
@@ -82,6 +82,46 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   };
   let missionCompleted = false;
   const lastResults: string[] = [];
+  // Single gate for every close: judge + deterministic artifact check.
+  // On failure, pendingInput carries the reason back into the loop.
+  const gateClose = async (replyText: string): Promise<boolean> => {
+    const judgement = await judgeMissionDone(inference, missionText, lastResults.slice(-5), replyText);
+    if (judgement.verdict === "continue") {
+      log(config, "[JUDGE] Not done: " + judgement.reason.slice(0, 150));
+      pendingInput = {
+        content:
+          "Judge review: NOT DONE YET. " + judgement.reason +
+          "\nKeep working with tools now. Do not write a final summary until every deliverable is proven by tool output.",
+        source: "system",
+      };
+      return false;
+    }
+    log(config, "[JUDGE] Done: " + judgement.reason.slice(0, 150));
+    const artifacts = extractArtifactPaths(missionText);
+    if (artifacts.length > 0) {
+      try {
+        const check = await local.exec(buildArtifactCheckCommand(artifacts), 15000);
+        const bad = parseArtifactCheck(check.stdout || "");
+        const problems = [
+          ...bad.missing.map((p) => "missing " + p),
+          ...bad.empty.map((p) => "empty " + p),
+        ];
+        if (problems.length > 0) {
+          log(config, "[ARTIFACTS] Not done: " + problems.join(", ").slice(0, 200));
+          pendingInput = {
+            content:
+              "Verification FAILED: " + problems.join("; ") +
+              ". Create/fill these deliverables with tools now, then verify again.",
+            source: "system",
+          };
+          return false;
+        }
+      } catch (err: any) {
+        log(config, "[ARTIFACTS] Check failed, accepting judge verdict: " + String(err?.message || err).slice(0, 120));
+      }
+    }
+    return true;
+  };
   const emitSuggestions = async (outcome: "completed" | "unfinished"): Promise<void> => {
     const items = await generateFollowUps(inference, missionText || "(unknown mission)", outcome, lastResults.slice(-3), lastReply, tools.map((t) => t.name));
     if (items.length === 0) return;
@@ -178,6 +218,13 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   // Text turns without tool progress: close before burning budget in circles.
   let idleTexts = 0;
   let stalled = false;
+  // Inspection-only execs in a row (ls/find loops): nudge toward writing.
+  let inspectStreak = 0;
+  // "I'll verify the state" text turns without writing: same nudge.
+  let verifyTexts = 0;
+  // Stall nudges only fire when the mission asks for creation; read-only
+  // missions (list, count, research) must never be told to write.
+  const needsCreation = /cré|creat|écris|write|make|fais|faites|génèr|generat|build|construis|implémente|implement|ajoute|modifi|développe|develop|fix|corrige/i.test(missionText);
 
   while (running && maxTurns > 0) {
     try {
@@ -215,6 +262,11 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         toolCalls = routerResult.toolCalls || [];
       }
       if (thinking.trim() !== "") lastReply = thinking.trim().slice(0, 1500);
+      if (toolCalls.length === 0) {
+        // Only real writes reset this: mere promises ("I'll create...")
+        // without tools are the stall, not progress.
+        if (isVerifyThinking(thinking)) verifyTexts += 1;
+      }
 
       const turn: AgentTurn = { id: ulid(), timestamp: new Date().toISOString(), state: db.getAgentState(), input: currentInput?.content, inputSource: currentInput?.source as any, thinking: thinking, toolCalls: [], tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, costCents: 0 };
 
@@ -276,7 +328,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           // Plan done: allow a couple of extra chained tools, then force an
           // honest close instead of busywork until max turns.
           if (postPlanTools >= 2) {
-            await closeMissionWithSummary();
+            if (await gateClose(thinking || "")) {
+              await closeMissionWithSummary();
+            }
           } else {
             postPlanTools += 1;
             log(config, "[PROGRESS] Plan complete, asking for closing summary...");
@@ -296,6 +350,32 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
             pendingInput = { content: "Are all tasks completed?" + feedback, source: "system" };
           }
         }
+        // Stall guards: inspections and verify-talk accumulate; only real
+        // progress resets. Busywork (mkdir, failed writes, other tools)
+        // holds the counters — it must never clear them.
+        if (isProgressTurn(toolName, callArgs, obs.success)) {
+          inspectStreak = 0;
+          verifyTexts = 0;
+        } else if (toolName === "exec" && typeof callArgs.command === "string" && isInspectionExec(callArgs.command)) {
+          inspectStreak += 1;
+        } else if (toolName === "write_file" && !obs.success) {
+          inspectStreak += 1;
+        }
+        if (needsCreation && inspectStreak >= 3 && pendingInput) {
+          pendingInput.content =
+            "STOP INSPECTING. You have run " + inspectStreak + " inspection commands in a row without creating anything. " +
+            "Your NEXT tool call MUST write content: use write_file, or exec with a heredoc (cat > /path <<'EOF' ... EOF). " +
+            "Do NOT list, find, cat, or check versions again until you have written something.\n\n" +
+            pendingInput.content;
+          inspectStreak = 0;
+        }
+        if (needsCreation && verifyTexts >= 3 && pendingInput) {
+          pendingInput.content =
+            "STOP VERIFYING AND WRITE. You have said you will 'check the state' " + verifyTexts + " times without writing the missing deliverables. " +
+            "The state is known: write the next missing file NOW with write_file or exec heredoc. No more inspection.\n\n" +
+            pendingInput.content;
+          verifyTexts = 0;
+        }
       } else if (plan && (isPlanComplete(plan) || toolsUsed === 0)) {
         // A text turn is a claim, not proof: an independent check decides.
         // CONTINUE feeds back into the loop (bounded by maxTurns).
@@ -311,21 +391,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           onStateChange?.("sleeping");
           emit?.({ type: "state", state: "sleeping" });
         }
-        let proceedToClose = idleTexts < 5;
-        if (toolsUsed > 0) {
-          const judgement = await judgeMissionDone(inference, missionText, lastResults.slice(-5), thinking || "");
-          if (judgement.verdict === "continue") {
-            proceedToClose = false;
-            log(config, "[JUDGE] Not done: " + judgement.reason.slice(0, 150));
-            pendingInput = {
-              content:
-                "Judge review: NOT DONE YET. " + judgement.reason +
-                "\nKeep working with tools now. Do not write a final summary until every deliverable is proven by tool output.",
-              source: "system",
-            };
-          }
-        }
-        if (proceedToClose) {
+        else if (toolsUsed === 0 || (await gateClose(thinking || ""))) {
           missionControl.completeMission();
           log(config, "[MISSION] Mission completed after observation and verification");
           missionCompleted = true;
@@ -373,10 +439,17 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
 
   if (plan && !missionCompleted && !stalled) {
     if (isPlanComplete(plan)) {
-      // Turns ran out on a finished plan: close with a real summary instead
-      // of leaving the mission hanging.
-      await closeMissionWithSummary();
+      // Turns ran out on a finished plan: gate the summary close too.
+      if (await gateClose(lastReply || "")) {
+        await closeMissionWithSummary();
+      } else {
+        const reason = pendingInput?.content;
+        pendingInput = undefined;
+        if (reason) emit?.({ type: "message", text: "Mission NOT verified:\n" + reason.slice(0, 800) });
+        await emitSuggestions("unfinished");
+      }
     } else {
+      emit?.({ type: "message", text: "Mission ended: plan still has unfinished tasks after all turns." });
       await emitSuggestions("unfinished");
     }
   }
@@ -386,6 +459,84 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   if (dedup > 0) log(config, "[MEMORY] " + dedup + " duplicates removed");
 
   log(config, "[LOOP END] Agent loop finished.");
+}
+
+const INSPECTION_VERBS = new Set([
+  "ls", "find", "pwd", "cat", "head", "tail", "tree", "stat", "file",
+  "echo", "which", "whoami", "uname", "env", "printenv", "sleep",
+  "true", "false", "test", "[",
+  // Each exec is a fresh shell, so `cd` changes nothing persistent.
+  "cd", "wc", "grep", "egrep", "sort", "uniq", "diff", "cmp",
+  "du", "df", "basename", "dirname",
+]);
+
+// Removes shell noise that confuses classifiers: quoted spans, fd
+// plumbing (`2>&1`, `>&2`), and bit-bucket redirects (`>/dev/null`).
+// The agent's everyday `ls ... 2>&1` must read as a plain `ls`.
+function scrubShellNoise(cmd: string): string {
+  return cmd
+    .replace(/"[^"]*"/g, "")
+    .replace(/'[^']*'/g, "")
+    .replace(/(\d+)?>&\d+/g, "")
+    .replace(/>\s*\/dev\/null/g, "");
+}
+
+// True when a command redirects output into a real file: `> f`, `>> f`,
+// `> f <<EOF`, `&> f`. Excludes fd plumbing, /dev/null, quoted `>` and
+// bare heredocs (`cat <<EOF`) that only print to stdout.
+function hasFileRedirect(cmd: string): boolean {
+  return />/.test(scrubShellNoise(cmd));
+}
+
+// True when an exec only looks without changing anything (ls/find/cat,
+// version probes, syntax checks, read-only git), possibly chained.
+// Unknown commands get the benefit of the doubt and count as real action.
+export function isInspectionExec(command: string): boolean {
+  const cmd = command.trim();
+  if (cmd === "") return true;
+  // A file write is real action, not inspection.
+  if (hasFileRedirect(cmd)) return false;
+  const segments = scrubShellNoise(cmd).split(/&&|\|\||;|\|/).map((s) => s.trim()).filter((s) => s !== "");
+  if (segments.length === 0) return true;
+  return segments.every((s) => {
+    const parts = s.split(/\s+/);
+    const verb = parts[0];
+    if (INSPECTION_VERBS.has(verb)) return true;
+    if ((verb === "node" || verb === "npm" || verb === "python" || verb === "python3" || verb === "pip") &&
+      (parts[1] === "-v" || parts[1] === "--version")) return true;
+    if (verb === "node" && parts[1] === "--check") return true;
+    if (verb === "git" && ["status", "diff", "log", "show", "ls-files"].includes(parts[1])) return true;
+    return false;
+  });
+}
+
+const CODE_RUNNERS = new Set(["node", "npm", "npx", "python", "python3", "pytest"]);
+
+// True when a tool turn made real progress toward deliverables: a file
+// written, content redirected, code executed, or files copied. Everything
+// else (inspections, scaffold, failures, other tools) merely holds the
+// stall counters — it must never reset them.
+export function isProgressTurn(toolName: string, callArgs: Record<string, unknown>, success: boolean): boolean {
+  if (!success) return false;
+  if (toolName === "write_file") return true;
+  if (toolName !== "exec" || typeof callArgs.command !== "string") return false;
+  const cmd = callArgs.command.trim();
+  if (hasFileRedirect(cmd)) return true;
+  return scrubShellNoise(cmd).split(/&&|\|\||;|\|/).some((seg) => {
+    const parts = seg.trim().split(/\s+/);
+    const verb = parts[0] || "";
+    if (CODE_RUNNERS.has(verb) && parts[1] !== "-v" && parts[1] !== "--version") return true;
+    if (verb === "cp" || verb === "mv") return true;
+    if (verb.startsWith("./") || verb.endsWith(".sh")) return true;
+    return false;
+  });
+}
+
+// True when a text turn promises another state check instead of writing.
+// Accent-insensitive: missions (and replies) are often in French.
+export function isVerifyThinking(thinking: string): boolean {
+  const plain = thinking.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return /verif|actual state|what.{0,15}exists|exists at all|check.{0,25}state|inspect.{0,25}state/i.test(plain);
 }
 
 function log(_config: EmployeeConfig, message: string): void { logger.info(message); }

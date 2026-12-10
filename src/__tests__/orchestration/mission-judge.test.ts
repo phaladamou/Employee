@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildJudgePrompt, judgeMissionDone, parseJudgeVerdict } from "../../orchestration/mission-judge.js";
+import { buildArtifactCheckCommand, buildJudgePrompt, extractArtifactPaths, judgeMissionDone, parseArtifactCheck, parseJudgeVerdict } from "../../orchestration/mission-judge.js";
 
 describe("parseJudgeVerdict", () => {
   it("accepts DONE verdicts", () => {
@@ -41,5 +41,42 @@ describe("judgeMissionDone", () => {
 describe("buildJudgePrompt", () => {
   it("handles empty results", () => {
     expect(buildJudgePrompt("Do Y", [], "Working on it.")).toContain("(no tool results)");
+  });
+});
+
+describe("extractArtifactPaths", () => {
+  it("finds absolute paths and strips trailing punctuation", () => {
+    expect(extractArtifactPaths("Create /tmp/a.txt and /tmp/b/c, then list /tmp.")).toEqual([
+      "/tmp/a.txt",
+      "/tmp/b/c",
+      "/tmp",
+    ]);
+  });
+
+  it("ignores versions, ratios and URLs", () => {
+    expect(extractArtifactPaths("Bump 0.2.11, ratio 1/2, see https://x.io/y for details.")).toEqual([]);
+  });
+
+  it("caps at 10 paths", () => {
+    const mission = Array.from({ length: 15 }, (_, i) => `/tmp/f${i}`).join(" ");
+    expect(extractArtifactPaths(mission)).toHaveLength(10);
+  });
+});
+
+describe("buildArtifactCheckCommand", () => {
+  it("checks existence and quotes paths", () => {
+    const cmd = buildArtifactCheckCommand(["/tmp/a.txt"]);
+    expect(cmd).toContain("'/tmp/a.txt'");
+    expect(cmd).toContain('echo "OK /tmp/a.txt"');
+    expect(cmd).toContain('echo "MISSING /tmp/a.txt"');
+  });
+});
+
+describe("parseArtifactCheck", () => {
+  it("collects missing and empty entries", () => {
+    expect(parseArtifactCheck('OK /tmp/a\nMISSING /tmp/b\nEMPTY /tmp/c\n')).toEqual({
+      missing: ["/tmp/b"],
+      empty: ["/tmp/c"],
+    });
   });
 });
