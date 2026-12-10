@@ -21,6 +21,8 @@ export interface TuiContext {
   local: localClient;
   inference: InferenceClient;
   skills: Skill[];
+  /** Per-run cancel flag, replaced on every submitMission. */
+  cancelFlag?: { cancelled: boolean };
 }
 
 export interface TuiContextOptions {
@@ -79,6 +81,8 @@ export async function submitMission(
     signedAt: new Date().toISOString(),
     createdAt: new Date().toISOString(),
   });
+  const flag = { cancelled: false };
+  tui.cancelFlag = flag;
   await runAgentLoop({
     identity: tui.identity,
     config: tui.config,
@@ -87,5 +91,11 @@ export async function submitMission(
     inference: tui.inference,
     skills: tui.skills,
     onEvent,
+    shouldCancel: () => flag.cancelled,
   });
+}
+
+/** Cooperative cancel (Ctrl+C): the loop lands at the next turn boundary. */
+export function cancelMission(tui: TuiContext): void {
+  if (tui.cancelFlag) tui.cancelFlag.cancelled = true;
 }
