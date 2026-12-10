@@ -1,5 +1,7 @@
 import path from "node:path";
 import type { EmployeeIdentity, EmployeeConfig, EmployeeDatabase, localClient, InferenceClient, AgentState, AgentTurn, Skill } from "../types.js";
+import type { ToolCallResult } from "../types.js";
+import { cachedRead, createReadCache, storeRead } from "./read-cache.js";
 import { buildSystemPrompt } from "./system-prompt.js";
 import { buildContextMessages } from "./context.js";
 import { createBuiltinTools, toolsToInferenceFormat, executeTool } from "./tools.js";
@@ -278,6 +280,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   // Progress mirror: completed count frozen while tools keep running.
   let lastDoneCount = 0;
   let noProgressTurns = 0;
+  // Read cache: unchanged files are served from memory, never re-read.
+  const readCache = createReadCache();
 
   while (running) {
     if (options.shouldCancel?.()) {
@@ -373,7 +377,20 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         missionControl.reportToolExecuted();
         const allCheckedBefore = session.todos.length > 0 && session.todos.every((t) => t.status === "completed");
 
-        const callResult = await executeTool(toolName, callArgs, tools, { identity, config, db, local, inference, session } as any);
+        let callResult: ToolCallResult;
+        let servedFromCache = false;
+        if (toolName === "read_file" && typeof callArgs.path === "string") {
+          const hit = cachedRead(readCache, callArgs.path);
+          if (hit !== undefined) {
+            servedFromCache = true;
+            callResult = { id: "cache", name: toolName, arguments: callArgs, result: hit, durationMs: 0 };
+          } else {
+            callResult = await executeTool(toolName, callArgs, tools, { identity, config, db, local, inference, session } as any);
+            if (!callResult.error) storeRead(readCache, callArgs.path, callResult.result);
+          }
+        } else {
+          callResult = await executeTool(toolName, callArgs, tools, { identity, config, db, local, inference, session } as any);
+        }
         const obs = callResult.error
           ? createObservation(toolName, false, {
               stderr: String(callResult.error).slice(0, 2000),
@@ -419,6 +436,10 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         repeatTracker.set(repeatKey, repeatCount);
         let feedback =
           "\n\nLast tool result (" + toolName + ", " + (obs.success ? "ok" : "FAILED") + "):\n" + (obs.stdout || obs.stderr || "(empty)");
+        if (servedFromCache) {
+          feedback +=
+            "\n[Cache: this file is unchanged since your last read, so this is the memoized content \u2014 re-reading it teaches nothing new.]";
+        }
         if (repeatCount >= 3) {
           feedback +=
             "\nNote: this exact call has now run " +

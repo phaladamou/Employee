@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -581,6 +582,44 @@ describe("runAgentLoop chaining", () => {
       });
       const inputs = db.getRecentTurns(20).map((t) => t.input || "");
       expect(inputs.some((i) => i.includes("no plan item has been checked off for 10 turns"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("second identical read_file is served from cache without re-executing", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "employee-loop-cache-"));
+      const file = path.join(dir, "note.txt");
+      fs.writeFileSync(file, "cached content");
+      let reads = 0;
+      const localStub = {
+        exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }),
+        readFile: async (p: string) => {
+          reads += 1;
+          return fs.readFileSync(p, "utf-8");
+        },
+      };
+      const inference = scriptedInference([
+        toolTurn("read_file", { path: file }, "Reading."),
+        toolTurn("read_file", { path: file }, "Re-reading."),
+        toolTurn("finish", { status: "done", summary: "Read twice." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m16", "Read the note");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      expect(reads).toBe(1);
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("memoized content"))).toBe(true);
     } finally {
       db.close();
     }
