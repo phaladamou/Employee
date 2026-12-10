@@ -55,4 +55,20 @@ describe("applyStreamJson", () => {
     expect(applyStreamJson(acc, { choices: [{ delta: { content: 42 } }] })).toBe("");
     expect(acc.content).toBe("");
   });
+
+  it("surfaces reasoning_content when content is empty (reasoning models)", () => {
+    const acc = createAccumulator();
+    const d = applyStreamJson(acc, { choices: [{ delta: { reasoning_content: "Je lis le test" } }] });
+    expect(d).toBe("Je lis le test");
+    expect(acc.content).toBe("Je lis le test");
+  });
+
+  it("prefers content but keeps reasoning when both arrive", () => {
+    const acc = createAccumulator();
+    const d = applyStreamJson(acc, {
+      choices: [{ delta: { content: "Voici", reasoning_content: " (réfléchi)" } }],
+    });
+    expect(d).toBe("Voici (réfléchi)");
+    expect(acc.content).toBe("Voici (réfléchi)");
+  });
 });

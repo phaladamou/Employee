@@ -118,7 +118,10 @@ export function createOpenAICompatibleInference(
       const usage: Record<string, unknown> = isRecord(root["usage"])
         ? root["usage"]
         : {};
-      const content = asString(message["content"], "");
+      // Reasoning models (e.g. deepseek-reasoner) answer with empty content
+      // and put their thinking in reasoning_content: fall back to it so the
+      // agent's mind is not lost.
+      const content = asString(message["content"], "") || asString(message["reasoning_content"], "");
 
       return {
         id: asString(root["id"], "inference-" + Date.now().toString()),

@@ -66,6 +66,14 @@ export function applyStreamJson(acc: StreamAccumulator, json: unknown): string {
     acc.content += content;
     emitted = content;
   }
+  // Reasoning models (e.g. deepseek-reasoner) stream their thinking in
+  // reasoning_content while content stays empty: surface it, else the
+  // agent's mind is invisible (no live text, no persisted thinking).
+  const reasoning = delta["reasoning_content"];
+  if (typeof reasoning === "string" && reasoning !== "") {
+    acc.content += reasoning;
+    emitted += reasoning;
+  }
   const toolCalls = delta["tool_calls"];
   if (Array.isArray(toolCalls)) {
     for (const entry of toolCalls) {
