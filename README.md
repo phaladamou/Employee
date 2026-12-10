@@ -95,6 +95,7 @@ Every cycle the worker reasons, acts through tools, reads back structured observ
 - **Progress tracking** — objectives are re-checked, so work continues across tasks until truly done.
 - **Environment awareness** — detects the execution environment and shell behavior instead of assuming an OS.
 - **Tool execution** — shell commands, filesystem operations, memory operations, and registered tools.
+- **Terminal images** — `![alt](path)` in replies renders PNG/JPEG right in the TUI (ANSI art, works everywhere).
 
 ## Why Not a Chatbot?
 
