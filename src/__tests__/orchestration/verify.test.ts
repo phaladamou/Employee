@@ -24,6 +24,12 @@ describe("extractArtifactPaths", () => {
     const mission = Array.from({ length: 15 }, (_, i) => `/tmp/f${i}`).join(" ");
     expect(extractArtifactPaths(mission)).toHaveLength(10);
   });
+
+  it("skips glob patterns instead of truncating them", () => {
+    expect(extractArtifactPaths("Create /tmp/q1.txt then list /tmp/q*.txt and /tmp/q?.txt")).toEqual([
+      "/tmp/q1.txt",
+    ]);
+  });
 });
 
 describe("buildArtifactCheckCommand", () => {

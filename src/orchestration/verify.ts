@@ -11,6 +11,9 @@ export function extractArtifactPaths(mission: string): string[] {
   const re = /(^|[\s"'(`])(\/(?:[\w.\-~][\w.\-/~]*))/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(mission)) !== null) {
+    // A glob (/tmp/q*.txt) is a pattern, not a deliverable: skip it.
+    const after = mission[m.index + m[0].length];
+    if (after === "*" || after === "?" || after === "[") continue;
     const p = m[2].replace(/[.,;:!?)]+$/, "");
     if (p.length > 1) found.add(p);
     if (found.size >= 10) break;
