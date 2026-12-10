@@ -95,6 +95,33 @@ export function parseInlineMarkdown(input: string): MdSegment[] {
   return merged;
 }
 
+export interface PathPart {
+  text: string;
+  isPath: boolean;
+}
+
+const ABS_PATH_RE = /(?<![A-Za-z0-9_/.~\-])\/(?:[\w.~\-]+(?:\/[\w.~\-]+)*\/?)/g;
+
+/** Split absolute /paths/ out of prose so the UI can color them. URLs and
+ *  fractions (12/34) never match; trailing sentence dots stay outside. */
+export function splitPaths(input: string): PathPart[] {
+  const parts: PathPart[] = [];
+  let last = 0;
+  for (const m of input.matchAll(ABS_PATH_RE)) {
+    const start = m.index ?? 0;
+    const raw = m[0];
+    const path = raw.replace(/(?<![/.])\.+$/, "");
+    const trail = raw.slice(path.length);
+    if (start > last) parts.push({ text: input.slice(last, start), isPath: false });
+    parts.push({ text: path, isPath: true });
+    if (trail !== "") parts.push({ text: trail, isPath: false });
+    last = start + raw.length;
+  }
+  if (last < input.length) parts.push({ text: input.slice(last), isPath: false });
+  if (parts.length === 0) parts.push({ text: input, isPath: false });
+  return parts;
+}
+
 export interface MdTable {
   header: string[];
   rows: string[][];

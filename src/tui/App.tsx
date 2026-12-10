@@ -5,7 +5,7 @@ import TextInput from "ink-text-input";
 import type { AgentLoopEvent, TodoItem } from "../agent/loop-events.js";
 import { resolveMessageImages } from "./image.js";
 import { eventToLines, makeLine, type ChatLine } from "./lines.js";
-import { parseInlineMarkdown, parseTableBlock, tableWidths, truncateCell, type MdTable } from "./markdown.js";
+import { parseInlineMarkdown, parseTableBlock, splitPaths, tableWidths, truncateCell, type MdTable } from "./markdown.js";
 
 export interface TuiRunner {
   submitMission(mission: string, onEvent: (event: AgentLoopEvent) => void): Promise<void>;
@@ -19,6 +19,8 @@ interface AppProps {
   debugKeys?: boolean;
   /** Resumed history, oldest first (empty for a new session). */
   initialLines?: ChatLine[];
+  /** Demo showcase: submitted once on mount (nothing in production sets this). */
+  autoMission?: string;
 }
 
 const MENU_CLEAR = "Clear chat";
@@ -150,17 +152,28 @@ function splitRichBlocks(text: string): RichBlock[] {
 }
 
 function InlineSegments({ content }: { content: string }): React.JSX.Element {
+  const parts: Array<{ text: string; bold: boolean; italic: boolean; strike: boolean; code: boolean; isPath: boolean }> = [];
+  for (const seg of parseInlineMarkdown(content)) {
+    if (seg.code) {
+      parts.push({ text: seg.text, bold: false, italic: false, strike: false, code: true, isPath: false });
+    } else {
+      for (const part of splitPaths(seg.text)) {
+        parts.push({ text: part.text, bold: seg.bold, italic: seg.italic, strike: seg.strike, code: false, isPath: part.isPath });
+      }
+    }
+  }
   return (
     <Text>
-      {parseInlineMarkdown(content).map((seg, si) => (
+      {parts.map((part, pi) => (
         <Text
-          key={si}
-          bold={seg.bold || undefined}
-          italic={seg.italic || undefined}
-          strikethrough={seg.strike || undefined}
-          color={seg.code ? "yellow" : undefined}
+          // eslint-disable-next-line react/no-array-index-key
+          key={pi}
+          bold={part.bold || undefined}
+          italic={part.italic || undefined}
+          strikethrough={part.strike || undefined}
+          color={part.isPath ? "blue" : part.code ? "yellow" : undefined}
         >
-          {seg.text}
+          {part.text}
         </Text>
       ))}
     </Text>
@@ -280,7 +293,7 @@ function LineView({ line, agentName }: { line: ChatLine; agentName: string }): R
   }
 }
 
-export function App({ runner, agentName, connectionLabel, debugKeys, initialLines }: AppProps): React.JSX.Element {
+export function App({ runner, agentName, connectionLabel, debugKeys, initialLines, autoMission }: AppProps): React.JSX.Element {
   const { exit } = useApp();
   const { stdout } = useStdout();
   const stdoutCols = (stdout as Partial<NodeJS.WriteStream> | undefined)?.columns;
@@ -329,6 +342,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
   // Mirror of the live bubble for event-time flushes (refs read fresh inside callbacks).
   const streamingRef = useRef("");
   const [selSugg, setSelSugg] = useState(0);
+  const shownSugg = suggestions.slice(0, 2);
   // Image messages resolve async: chain them so two in a row keep order.
   const imageQueue = useRef(Promise.resolve());
   const menuItems = [MENU_CLEAR, MENU_INFO, `${MENU_VERBOSE}: ${verbose ? "on" : "off"}`, MENU_QUIT];
@@ -509,6 +523,14 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
     [launch, menuOpen, running],
   );
 
+  const autoSent = useRef(false);
+  useEffect(() => {
+    if (autoMission && !autoSent.current) {
+      autoSent.current = true;
+      submitText(autoMission);
+    }
+  }, [autoMission, submitText]);
+
   const handleSubmit = useCallback(
     (value: string) => {
       submitText(value);
@@ -518,9 +540,9 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
 
   const handleChange = useCallback(
     (value: string) => {
-      // Single 1/2/3 on an empty input sends the matching suggestion directly.
-      if (input === "" && /^[123]$/.test(value) && suggestions.length >= Number(value)) {
-        submitText(suggestions[Number(value) - 1] ?? "");
+      // Single 1/2 on an empty input sends the matching suggestion directly.
+      if (input === "" && /^[12]$/.test(value) && shownSugg.length >= Number(value)) {
+        submitText(shownSugg[Number(value) - 1] ?? "");
         return;
       }
       setInput(value);
@@ -591,15 +613,15 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
     // Suggestion list navigation (empty input only, so typing is never hijacked).
     if (!menuOpen && !running && suggestions.length > 0 && input === "") {
       if (key.upArrow) {
-        setSelSugg((i) => (i + suggestions.length - 1) % suggestions.length);
+        setSelSugg((i) => (i + shownSugg.length - 1) % shownSugg.length);
         return;
       }
       if (key.downArrow) {
-        setSelSugg((i) => (i + 1) % suggestions.length);
+        setSelSugg((i) => (i + 1) % shownSugg.length);
         return;
       }
       if (key.return) {
-        submitText(suggestions[selSugg] ?? "");
+        submitText(shownSugg[selSugg] ?? "");
         return;
       }
     }
@@ -624,6 +646,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
               borderTop={false}
               borderBottom={false}
               paddingX={1}
+              marginBottom={1}
             >
               <StepView step={block} />
             </Box>
@@ -691,7 +714,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
             </Text>
           </Box>
         )}
-        <Box height={6} />
+        <Box height={5} />
         {menuOpen && (
           <Box flexDirection="column" borderStyle="round" borderColor="cyan" paddingX={1} marginTop={1}>
             {menuItems.map((item, i) => (
@@ -702,11 +725,11 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
           </Box>
         )}
         {/* Reserved space: the frame never resizes when suggestions appear/disappear. */}
-        <Box flexDirection="column" marginTop={1} height={4}>
+        <Box flexDirection="column" marginTop={1} height={3}>
           {suggestions.length > 0 && !running ? (
             <>
-              <Text dimColor>↑↓ to choose, Enter to send (or type 1-{suggestions.length}):</Text>
-              {suggestions.map((s, i) => (
+              <Text dimColor>↑↓ to choose, Enter to send (or type 1-{shownSugg.length}):</Text>
+              {shownSugg.map((s, i) => (
                 <Text key={i} color="green" bold={i === selSugg} dimColor={i !== selSugg}>
                   {i === selSugg ? "❯ " : "  "}[{i + 1}] {s.slice(0, Math.max(10, cols - 8))}
                 </Text>

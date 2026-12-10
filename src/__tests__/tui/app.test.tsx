@@ -275,6 +275,49 @@ describe("TUI App", () => {
     unmount();
   });
 
+  it("shows at most two suggestions to keep the frame compact", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("Do X");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    runner.calls[0].onEvent({ type: "suggestions", items: ["One", "Two", "Three"] });
+    await tick();
+    await tick();
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("One");
+    expect(frame).toContain("Two");
+    expect(frame).not.toContain("Three");
+    expect(frame).toContain("or type 1-2");
+    unmount();
+  });
+
+  it("leaves a blank line between finished steps", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("Do X");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    runner.calls[0].onEvent({ type: "tool", name: "exec", args: {} });
+    runner.calls[0].onEvent({ type: "observation", tool: "exec", success: true, output: "ok", durationMs: 12 });
+    runner.calls[0].onEvent({ type: "tool", name: "write_file", args: {} });
+    runner.calls[0].onEvent({ type: "observation", tool: "write_file", success: true, output: "ok", durationMs: 3 });
+    await tick();
+    const frame = lastFrame() ?? "";
+    const first = frame.indexOf("✓ exec · 12ms");
+    const second = frame.indexOf("✓ write_file · 3ms");
+    expect(first).toBeGreaterThan(-1);
+    expect(second).toBeGreaterThan(first);
+    expect(frame.slice(first, second)).toContain("\n\n");
+    unmount();
+  });
+
   it("opens the options menu on Ctrl+O and clears chat", async () => {
     const runner = makeRunner();
     const { lastFrame, stdin, unmount } = render(

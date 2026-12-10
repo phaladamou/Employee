@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseInlineMarkdown, parseTableBlock, tableWidths } from "../../tui/markdown.js";
+import { parseInlineMarkdown, parseTableBlock, splitPaths, tableWidths } from "../../tui/markdown.js";
 
 describe("parseInlineMarkdown", () => {
   it("parses bold", () => {
@@ -60,5 +60,33 @@ describe("parseTableBlock", () => {
   it("computes capped column widths", () => {
     const widths = tableWidths({ header: ["H"], rows: [["x".repeat(100)]] });
     expect(widths).toEqual([42]);
+  });
+});
+
+describe("splitPaths", () => {
+  it("splits absolute paths out of prose", () => {
+    const parts = splitPaths("see /tmp/a.txt please");
+    expect(parts).toEqual([
+      { text: "see ", isPath: false },
+      { text: "/tmp/a.txt", isPath: true },
+      { text: " please", isPath: false },
+    ]);
+  });
+
+  it("keeps trailing sentence dots outside the path", () => {
+    const parts = splitPaths("all is in /tmp/demo.");
+    expect(parts.filter((p) => p.isPath).map((p) => p.text)).toEqual(["/tmp/demo"]);
+    expect(parts.map((p) => p.text).join("")).toBe("all is in /tmp/demo.");
+  });
+
+  it("ignores urls and fractions", () => {
+    expect(splitPaths("open https://x.io/a/b")).toEqual([{ text: "open https://x.io/a/b", isPath: false }]);
+    expect(splitPaths("ratio 12/34 ok")).toEqual([{ text: "ratio 12/34 ok", isPath: false }]);
+  });
+
+  it("handles several paths and dir slashes", () => {
+    const parts = splitPaths("from /a/ to /b/c.json, done");
+    expect(parts.filter((p) => p.isPath).map((p) => p.text)).toEqual(["/a/", "/b/c.json"]);
+    expect(parts.map((p) => p.text).join("")).toBe("from /a/ to /b/c.json, done");
   });
 });
