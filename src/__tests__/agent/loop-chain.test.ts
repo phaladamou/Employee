@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createDatabase } from "../../state/database.js";
 import { runAgentLoop } from "../../agent/loop.js";
+import { WorkingMemoryManager } from "../../memory/working.js";
 import type { AgentLoopEvent } from "../../agent/loop-events.js";
 import type { InferenceClient } from "../../types.js";
 
@@ -376,6 +377,65 @@ describe("runAgentLoop chaining", () => {
       expect(events.some((e) => e.type === "mission-completed")).toBe(false);
       expect(events.some((e) => e.type === "error")).toBe(false);
       await vi.waitFor(() => expect(events.some((e) => e.type === "suggestions")).toBe(true));
+    } finally {
+      db.close();
+    }
+  });
+
+  it("mission start retires previous mission goals from memory", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const wm = new WorkingMemoryManager((db as any).raw);
+      wm.add({ sessionId: "default", content: "Mission: Build snake game", contentType: "note", priority: 0.9 });
+      wm.add({ sessionId: "default", content: "Follow-up suggestions: old one", contentType: "note", priority: 0.5 });
+      wm.add({ sessionId: "default", content: "Follow-up suggestions: older two", contentType: "note", priority: 0.5 });
+      const localStub = { exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }) };
+      const inference = scriptedInference([
+        toolTurn("exec", { command: "echo 1" }, "One."),
+        toolTurn("finish", { status: "done", summary: "Did the new thing." }, "Done."),
+        textTurn("1. A\n2. B"),
+      ]);
+      inbox(db, "m10", "Do the new thing");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const contents = wm.getBySession("default").map((e) => e.content);
+      expect(contents.some((c) => c.includes("snake"))).toBe(false);
+      expect(contents.filter((c) => c.startsWith("Mission: "))).toHaveLength(1);
+      expect(contents.some((c) => c.includes("Do the new thing"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("stall mirror shows when the active plan item stops advancing", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = { exec: async () => ({ stdout: "same", stderr: "", exitCode: 0 }) };
+      const inference = scriptedInference([
+        toolTurn("set_plan", { todos: [{ content: "Verify file", status: "in_progress" }] }, "Planning."),
+        ...Array.from({ length: 7 }, (_, i) => toolTurn("exec", { command: "check-" + i }, "Checking.")),
+        toolTurn("finish", { status: "done", summary: "Verified." }, "Done."),
+        textTurn("1. A\n2. B"),
+      ]);
+      inbox(db, "m11", "Verify the file");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const inputs = db.getRecentTurns(20).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("has not advanced for 8 turns"))).toBe(true);
     } finally {
       db.close();
     }

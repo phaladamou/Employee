@@ -236,6 +236,19 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
     );
     try {
       const wm = new WorkingMemoryManager(db.raw);
+      // One live mission at a time: retire previous missions' goals and stale
+      // follow-ups (newest kept) so dead missions can't steer the new one.
+      const stamp = new Date(Date.now() - 60000).toISOString().slice(0, 19).replace("T", " ");
+      let keptSuggestions = false;
+      for (const e of wm.getBySession("default")) {
+        if (e.content.startsWith("Mission: ")) {
+          wm.update(e.id, { expiresAt: stamp });
+        } else if (e.content.startsWith("Follow-up suggestions: ")) {
+          if (keptSuggestions) wm.update(e.id, { expiresAt: stamp });
+          keptSuggestions = true;
+        }
+      }
+      wm.clearExpired();
       wm.add({ sessionId: "default", content: "Mission: " + formatted.slice(0, 500), contentType: "note", priority: 0.9 });
     } catch {
       // Working-memory note is best-effort; mission flow continues.
@@ -254,6 +267,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   // Repetition mirror (facts only, never a block): identical calls are
   // counted so the agent can SEE it is re-reading instead of acting.
   const repeatTracker = new Map<string, number>();
+  // Stall mirror: turns spent without the active plan item advancing.
+  let lastActiveSig = "";
+  let stallCount = 0;
 
   while (running) {
     if (options.shouldCancel?.()) {
@@ -397,6 +413,24 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
             "\nNote: this exact call has now run " +
             repeatCount +
             " times. Your method: stop re-reading, form a hypothesis and test it by editing.";
+        }
+        const activeSig = session.todos
+          .filter((t) => t.status === "in_progress")
+          .map((t) => t.content)
+          .join("|");
+        if (activeSig === "") {
+          stallCount = 0;
+        } else if (activeSig === lastActiveSig) {
+          stallCount += 1;
+        } else {
+          lastActiveSig = activeSig;
+          stallCount = 1;
+        }
+        if (stallCount >= 8) {
+          feedback +=
+            "\nNote: the active plan item has not advanced for " +
+            stallCount +
+            " turns. Your method: finish it and check it off, or call finish(stuck) with the reason.";
         }
         const todos = formatTodos(session.todos);
         pendingInput = { content: (todos !== "" ? todos + "\n" : "") + "Continue." + feedback, source: "system" };
