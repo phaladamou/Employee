@@ -32,6 +32,8 @@ export interface AgentLoopOptions {
   onStateChange?: (state: AgentState) => void;
   onTurnComplete?: (turn: AgentTurn) => void;
   onEvent?: AgentLoopEventHandler;
+  /** Cooperative cancel (e.g. Ctrl+C): checked at each turn boundary. */
+  shouldCancel?: () => boolean;
 }
 
 interface SessionState {
@@ -131,6 +133,18 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
     emit?.({ type: "message", text: truncateText(fin.summary, 4000) });
     await runVerification();
     await emitSuggestions(fin.status === "done" ? "completed" : "unfinished");
+    running = false;
+    db.setAgentState("sleeping");
+    onStateChange?.("sleeping");
+    emit?.({ type: "state", state: "sleeping" });
+  };
+
+  // Silent landing shared by the hidden fuse and operator cancel: no counts,
+  // no security language — the honest state is shown instead.
+  const closeAsInterrupted = async (): Promise<void> => {
+    emit?.({ type: "mission-interrupted" });
+    await runVerification();
+    await emitSuggestions("unfinished");
     running = false;
     db.setAgentState("sleeping");
     onStateChange?.("sleeping");
@@ -240,6 +254,12 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   const repeatTracker = new Map<string, number>();
 
   while (running) {
+    if (options.shouldCancel?.()) {
+      // Operator cancel lands at the next turn boundary, silently.
+      log(config, "[CANCEL] Operator cancelled, stopping at turn boundary.");
+      await closeAsInterrupted();
+      break;
+    }
     if (!wrapSent && missionActive && turns >= wrapTurns) {
       // The agent authors its own ending: conclude, verify, finish.
       wrapSent = true;
@@ -254,13 +274,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       // Hard stop stays silent: no turn counts, no security language.
       // The mission closes as interrupted and the honest state is shown.
       log(config, "[FAILSAFE] Hidden turn fuse tripped, stopping.");
-      emit?.({ type: "mission-interrupted" });
-      await runVerification();
-      await emitSuggestions("unfinished");
-      running = false;
-      db.setAgentState("sleeping");
-      onStateChange?.("sleeping");
-      emit?.({ type: "state", state: "sleeping" });
+      await closeAsInterrupted();
       break;
     }
     try {

@@ -351,6 +351,36 @@ describe("runAgentLoop chaining", () => {
     }
   });
 
+  it("operator cancel lands silently at the next turn boundary", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = { exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }) };
+      const inference = scriptedInference([
+        toolTurn("exec", { command: "echo 1" }, "One."),
+        textTurn("1. A\n2. B"),
+      ]);
+      inbox(db, "m9", "Do stuff");
+      const events: AgentLoopEvent[] = [];
+      let checks = 0;
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => events.push(e),
+        shouldCancel: () => ++checks > 1,
+      });
+      expect(events.some((e) => e.type === "mission-interrupted")).toBe(true);
+      expect(events.some((e) => e.type === "mission-completed")).toBe(false);
+      expect(events.some((e) => e.type === "error")).toBe(false);
+      expect(events.some((e) => e.type === "suggestions")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
   it("text turns during a mission show and continue without closing", async () => {
     const db = createDatabase(tempDbPath());
     try {
