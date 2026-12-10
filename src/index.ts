@@ -55,6 +55,9 @@ local Employee v${VERSION}
 Sovereign AI Agent Runtime
 
 Usage:
+  Employee resume --last  Resume the newest closed session in the TUI
+  Employee resume <id>    Resume a session by id (unique prefix ok)
+  Employee sessions       List sessions (max 3 kept, fresh memory each)
   Employee --run          Start the Employee (first run triggers setup wizard)
   Employee --setup        Re-run the interactive setup wizard
   Employee --configure    Edit configuration (providers, model, general)
@@ -106,6 +109,48 @@ Environment:
   if (args.includes("--run")) {
     StructuredLogger.setSink(prettySink);
     await run();
+    return;
+  }
+
+  if (args[0] === "sessions") {
+    const { listSessions, MAX_SESSIONS } = await import("./session/store.js");
+    const sessions = listSessions();
+    if (sessions.length === 0) {
+      logger.info("No sessions yet. Run employee-tui to start one.");
+    } else {
+      logger.info(`Sessions (max ${MAX_SESSIONS} kept):`);
+      for (const s of sessions) {
+        const when = new Date(s.updatedAt).toISOString().slice(0, 16).replace("T", " ");
+        logger.info(`  ${s.id}  ${s.open ? "[OPEN] " : "       "}${when}  (${s.turns} turns)  ${s.title}`);
+      }
+    }
+    process.exit(0);
+  }
+
+  if (args[0] === "resume") {
+    const { createSession, resolveSession } = await import("./session/store.js");
+    const { startTui } = await import("./tui/launcher.js");
+    const ref = args[1];
+    try {
+      if (ref === "--last" || ref === undefined) {
+        try {
+          const target = resolveSession({ last: true });
+          logger.info(`Resuming session ${target.id} (${target.title})`);
+          await startTui({ dbPath: target.dbPath, resumed: true });
+        } catch {
+          logger.info("No closed session to resume — starting a new one.");
+          const { dbPath } = createSession();
+          await startTui({ dbPath, resumed: false });
+        }
+      } else {
+        const target = resolveSession({ id: ref });
+        logger.info(`Resuming session ${target.id} (${target.title})`);
+        await startTui({ dbPath: target.dbPath, resumed: true });
+      }
+    } catch (err) {
+      logger.info(`Cannot resume: ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    }
     return;
   }
 
