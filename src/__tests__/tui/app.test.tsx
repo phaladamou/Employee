@@ -117,11 +117,13 @@ describe("TUI App", () => {
     await tick();
     expect(lastFrame() ?? "").toContain("Hello");
     expect(lastFrame() ?? "").toContain("▍");
+    expect(lastFrame() ?? "").toMatch(/[◆◇]/);
     runner.calls[0].onEvent({ type: "message", text: "Hello" });
     await tick();
     const frame = lastFrame() ?? "";
     expect(frame).toContain("Employee: Hello");
     expect(frame).not.toContain("▍");
+    expect(frame).not.toMatch(/[◆◇]/);
     unmount();
   });
 

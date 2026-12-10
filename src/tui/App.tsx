@@ -678,6 +678,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
         {streaming !== "" && (
           <Box>
             <Text>
+              <Text color="cyan">{blinkOn ? "\u25c6 " : "\u25c7 "}</Text>
               <Text bold>{agentName}: </Text>
               {streaming.split("\n").length > 3 ? <Text dimColor>… </Text> : null}
               <RichText text={streaming.split("\n").slice(-3).join("\n")} />
