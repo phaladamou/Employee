@@ -232,4 +232,24 @@ describe("chatStream", () => {
       "HTTP 500",
     );
   });
+
+  it("includes the API error body in stream failures", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response('{"error":{"message":"unknown model"}}', { status: 400 })),
+    );
+    const client = createOpenAICompatibleInference(STREAM_BASE);
+    await expect(client.chatStream!([{ role: "user", content: "hi" }], undefined, () => {})).rejects.toThrow(
+      "unknown model",
+    );
+  });
+
+  it("includes the API error body in plain chat failures", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response('{"error":{"message":"bad key"}}', { status: 401 })),
+    );
+    const client = createOpenAICompatibleInference(STREAM_BASE);
+    await expect(client.chat([{ role: "user", content: "hi" }])).rejects.toThrow("bad key");
+  });
 });

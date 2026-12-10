@@ -107,6 +107,12 @@ export function createOpenAICompatibleInference(
         throw err;
       }
 
+      if (response.ok === false) {
+        const errText =
+          typeof response.text === "function" ? await response.text().catch(() => "") : "";
+        throw new Error(`Inference request failed: HTTP ${response.status} ${errText.slice(0, 300)}`.trim());
+      }
+
       const data: unknown = await response.json();
       const root: Record<string, unknown> = isRecord(data) ? data : {};
       const choices: unknown = root["choices"];
@@ -167,8 +173,13 @@ export function createOpenAICompatibleInference(
         }
         throw err;
       }
-      if (!response.ok || !response.body) {
-        throw new Error(`Inference stream failed: HTTP ${response.status}`);
+      if (response.ok === false) {
+        const errText =
+          typeof response.text === "function" ? await response.text().catch(() => "") : "";
+        throw new Error(`Inference stream failed: HTTP ${response.status} ${errText.slice(0, 300)}`.trim());
+      }
+      if (!response.body) {
+        throw new Error(`Inference stream failed: empty response body (HTTP ${response.status})`);
       }
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
