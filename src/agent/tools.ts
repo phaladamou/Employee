@@ -276,7 +276,7 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
           const buf = await ctx.local.screenshot();
           const file = nodePath.join(nodeOs.tmpdir(), `employee-shot-${Date.now()}.png`);
           nodeFs.writeFileSync(file, buf);
-          return `Screenshot saved: ${file} (it is attached to your next view — look at it before describing anything on screen).`;
+          return `Screenshot saved: ${file} (it stays attached to your views until you take a new one — do NOT capture again to see the same screen; describe and finish).`;
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           return `ERROR: cannot capture the screen (${msg.slice(0, 160)}). Headless machine or no capture tool?`;

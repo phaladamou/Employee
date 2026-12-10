@@ -698,4 +698,85 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("screenshot stays attached across talking turns until replaced", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const tinyPng = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      );
+      const localStub = {
+        exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }),
+        screenshot: async () => tinyPng,
+      };
+      const script = [
+        toolTurn("screenshot", {}, "Looking."),
+        textTurn("describing part one"),
+        textTurn("describing part two"),
+        toolTurn("finish", { status: "done", summary: "Saw it." }, "Done."),
+      ];
+      const seen: Array<{ messages: Array<{ images?: string[] }> }> = [];
+      const inference: InferenceClient = {
+        chat: (async (messages: never) => {
+          seen.push({ messages: messages as never });
+          return (script.shift() ?? textTurn("done")) as never;
+        }) as never,
+        setLowComputeMode: () => {},
+        getDefaultModel: () => "fake",
+      };
+      inbox(db, "m19", "Look at the screen");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      expect(seen.length).toBeGreaterThanOrEqual(4);
+      expect(seen[0].messages[seen[0].messages.length - 1].images).toBeUndefined();
+      for (const call of seen.slice(1, 4)) {
+        const last = call.messages[call.messages.length - 1];
+        expect(last.images?.[0]?.startsWith("data:image/png;base64,")).toBe(true);
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it("second screenshot in a mission warns instead of silently re-shooting", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const tinyPng = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      );
+      const localStub = {
+        exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }),
+        screenshot: async () => tinyPng,
+      };
+      const inference = scriptedInference([
+        toolTurn("screenshot", {}, "Looking."),
+        toolTurn("screenshot", {}, "Looking again."),
+        toolTurn("finish", { status: "done", summary: "Saw it." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m20", "Look at the screen");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("already attached to your views"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
 });

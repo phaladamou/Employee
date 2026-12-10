@@ -283,6 +283,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let noProgressTurns = 0;
   // Read cache: unchanged files are served from memory, never re-read.
   const readCache = createReadCache();
+  // Vision: the latest screenshot stays attached until a new one replaces it.
+  let lastShot: string | undefined;
 
   while (running) {
     if (options.shouldCancel?.()) {
@@ -298,7 +300,11 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         "Conclude now: do one last verification pass over what exists, then call finish " +
         "(done if delivered, stuck with the reason if not). Do not start new exploration.";
       pendingInput = pendingInput
-        ? { content: wrap + "\n\n" + pendingInput.content, source: pendingInput.source }
+        ? {
+            content: wrap + "\n\n" + pendingInput.content,
+            source: pendingInput.source,
+            ...(pendingInput.images !== undefined ? { images: pendingInput.images } : {}),
+          }
         : { content: wrap, source: "system" };
     }
     if (turns >= failsafeTurns) {
@@ -516,12 +522,15 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           if (recentOutputs.length > 6) recentOutputs.shift();
         }
         const todos = formatTodos(session.todos);
-        let shotImages: string[] | undefined;
         if (toolName === "screenshot" && obs.success) {
           const shotPath = /Screenshot saved: (\S+)/.exec(obs.stdout || "")?.[1];
           const dataUrl = shotPath !== undefined ? imageDataUrl(shotPath) : undefined;
           if (dataUrl !== undefined) {
-            shotImages = [dataUrl];
+            if (lastShot !== undefined) {
+              feedback +=
+                "\n[Vision: a screenshot was already attached to your views \u2014 only re-capture if the screen changed; otherwise describe and finish.]";
+            }
+            lastShot = dataUrl;
           } else {
             feedback += "\n[Vision: the screenshot file could not be read back — describe it by path only.]";
           }
@@ -529,7 +538,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         pendingInput = {
           content: (todos !== "" ? todos + "\n" : "") + "Continue." + feedback,
           source: "system",
-          ...(shotImages !== undefined ? { images: shotImages } : {}),
+          ...(lastShot !== undefined ? { images: [lastShot] } : {}),
         };
       } else {
         // The agent is talking, not acting: show it and continue. No imposed close.
@@ -549,7 +558,11 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           break;
         }
         const todos = formatTodos(session.todos);
-        pendingInput = { content: (todos !== "" ? todos + "\n" : "") + "Continue.", source: "system" };
+        pendingInput = {
+          content: (todos !== "" ? todos + "\n" : "") + "Continue.",
+          source: "system",
+          ...(lastShot !== undefined ? { images: [lastShot] } : {}),
+        };
       }
 
       db.runTransaction(() => {
@@ -574,7 +587,11 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         onStateChange?.("sleeping");
         emit?.({ type: "state", state: "sleeping" });
       } else {
-        pendingInput = { content: "Last turn errored: " + msg.slice(0, 300) + ". Recover and continue.", source: "system" };
+        pendingInput = {
+          content: "Last turn errored: " + msg.slice(0, 300) + ". Recover and continue.",
+          source: "system",
+          ...(lastShot !== undefined ? { images: [lastShot] } : {}),
+        };
       }
     }
   }
