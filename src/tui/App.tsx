@@ -611,7 +611,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
               borderTop={false}
               borderBottom={false}
               paddingX={1}
-              paddingBottom={block.line.kind === "user" ? 1 : 0}
+              paddingBottom={block.line.kind === "user" || block.line.kind === "agent" ? 1 : 0}
             >
               <LineView line={block.line} agentName={agentName} />
             </Box>
