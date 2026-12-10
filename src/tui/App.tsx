@@ -609,16 +609,19 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
             ))}
           </Box>
         )}
-        {suggestions.length > 0 && !running && (
-          <Box flexDirection="column" marginTop={1}>
-            <Text dimColor>↑↓ to choose, Enter to send (or type 1-{suggestions.length}):</Text>
-            {suggestions.map((s, i) => (
-              <Text key={i} color="green" bold={i === selSugg} dimColor={i !== selSugg}>
-                {i === selSugg ? "❯ " : "  "}[{i + 1}] {s}
-              </Text>
-            ))}
-          </Box>
-        )}
+        {/* Reserved space: the frame never resizes when suggestions appear/disappear. */}
+        <Box flexDirection="column" marginTop={1} height={4}>
+          {suggestions.length > 0 && !running ? (
+            <>
+              <Text dimColor>↑↓ to choose, Enter to send (or type 1-{suggestions.length}):</Text>
+              {suggestions.map((s, i) => (
+                <Text key={i} color="green" bold={i === selSugg} dimColor={i !== selSugg}>
+                  {i === selSugg ? "❯ " : "  "}[{i + 1}] {s.slice(0, Math.max(10, cols - 8))}
+                </Text>
+              ))}
+            </>
+          ) : null}
+        </Box>
         <Box
           borderStyle="single"
           borderLeft={false}
