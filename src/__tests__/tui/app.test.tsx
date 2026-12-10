@@ -393,4 +393,35 @@ describe("TUI App", () => {
     release();
     unmount();
   });
+
+  it("shows thinking seconds until the first real response", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const calls: Array<{ mission: string; onEvent: (e: AgentLoopEvent) => void }> = [];
+    const runner: TuiRunner = {
+      submitMission: vi.fn(async (mission: string, onEvent: (e: AgentLoopEvent) => void) => {
+        calls.push({ mission, onEvent });
+        await gate;
+      }),
+      cancelMission: vi.fn(),
+    };
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("Hey");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    expect(lastFrame() ?? "").toContain("thinking (");
+    calls[0]?.onEvent({ type: "message-delta", delta: "half" });
+    await tick();
+    expect(lastFrame() ?? "").toContain("thinking (");
+    calls[0]?.onEvent({ type: "tool", name: "exec", args: {} });
+    await tick();
+    expect(lastFrame() ?? "").not.toContain("thinking (");
+    release();
+    unmount();
+  });
 });

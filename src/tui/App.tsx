@@ -297,6 +297,10 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
   const liveTodosRef = useRef<TodoItem[]>([]);
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
+  // Waiting indicator: seconds since launch, until the first real response.
+  const [thinkSecs, setThinkSecs] = useState(0);
+  const [responded, setResponded] = useState(true);
+  const runStartRef = useRef(0);
   // Missions typed while one runs wait here, visibly, and start on their own.
   const [queue, setQueue] = useState<string[]>([]);
   const queueRef = useRef<string[]>([]);
@@ -337,6 +341,8 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
 
   const handleEvent = useCallback(
     (event: AgentLoopEvent) => {
+      // Any real response (not mere stream noise) ends the waiting indicator.
+      if (event.type !== "message-delta" && event.type !== "state") setResponded(true);
       if (event.type === "todos") {
         // The agent's own plan: replace the live checklist only.
         liveTodosRef.current = event.items;
@@ -451,6 +457,9 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
   const pumpRef = useRef(() => {});
   const launch = useCallback(
     (text: string) => {
+      runStartRef.current = Date.now();
+      setThinkSecs(0);
+      setResponded(false);
       appendLines([makeLine("user", text)]);
       setInput("");
       setSuggestions([]);
@@ -534,6 +543,14 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
     },
     [agentName, appendLines, connectionLabel, exit, menuItems],
   );
+
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => {
+      setThinkSecs(Math.floor((Date.now() - runStartRef.current) / 1000));
+    }, 500);
+    return () => clearInterval(timer);
+  }, [running]);
 
   useInput((inputKey, key) => {
     if (key.ctrl && inputKey === "c") {
@@ -620,6 +637,11 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
       </Static>
 
       <Box borderStyle="single" borderTop={false} borderBottom={false} flexDirection="column" paddingX={1}>
+        {running && !responded && (
+          <Box>
+            <Text dimColor>thinking ({thinkSecs}s)</Text>
+          </Box>
+        )}
         {liveStep && (
           <Box>
             <StepView step={liveStep} />
