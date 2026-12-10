@@ -95,8 +95,12 @@ function StepView({ step }: { step: StepBlock }): React.JSX.Element {
     );
   }
   if (step.status === "fail") {
-    const firstLine = step.output.split("\n")[0]?.slice(0, 120) ?? "";
-    return <Text color="red">◆ ✗ {step.tool} · {step.durationMs}ms · {firstLine}</Text>;
+    return (
+      <Text>
+        <Text color="red">◆ </Text>
+        <Text dimColor>✗ {step.tool} · {step.durationMs}ms</Text>
+      </Text>
+    );
   }
   return <Text dimColor>◆ ✓ {step.tool} · {step.durationMs}ms</Text>;
 }

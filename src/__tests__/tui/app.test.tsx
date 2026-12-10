@@ -249,6 +249,7 @@ describe("TUI App", () => {
     expect(frame).toContain("◆ ✓ exec · 12ms");
     expect(frame).not.toContain("line1");
     expect(frame).toContain("◆ ✗ write_file");
+    expect(frame).not.toContain("disk full");
     unmount();
   });
 
