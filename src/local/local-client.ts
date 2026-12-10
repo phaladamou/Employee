@@ -1,6 +1,8 @@
 import { exec } from "child_process";
 import fs from "fs";
 import path from "path";
+import os from "os";
+import screenshot from "screenshot-desktop";
 
 function detectShell(_command: string): string {
   // Windows keeps cmd.exe; everywhere else the POSIX shell runs commands.
@@ -48,6 +50,13 @@ export function createlocalClient(config: any) {
       }
     },
     
+    async screenshot(): Promise<Buffer> {
+      const img: unknown = await screenshot({ format: "png" });
+      if (Buffer.isBuffer(img)) return img;
+      if (typeof img === "string") return fs.readFileSync(img);
+      throw new Error("screenshot returned an unexpected value");
+    },
+
     async writeFile(filePath: string, content: string): Promise<{ success: boolean }> {
       try {
         fs.mkdirSync(path.dirname(filePath), { recursive: true });

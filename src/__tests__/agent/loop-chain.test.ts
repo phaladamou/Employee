@@ -624,4 +624,78 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("screenshot attaches to the next turn on the vision model", async () => {
+    vi.stubEnv("EMPLOYEE_VISION_MODEL", "test-vision");
+    const db = createDatabase(tempDbPath());
+    try {
+      const tinyPng = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      );
+      const localStub = {
+        exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }),
+        screenshot: async () => tinyPng,
+      };
+      const script = [
+        toolTurn("screenshot", {}, "Looking."),
+        toolTurn("finish", { status: "done", summary: "Saw it." }, "Done."),
+      ];
+      const seen: Array<{ messages: Array<{ images?: string[] }>; options?: { model?: string } }> = [];
+      const inference: InferenceClient = {
+        chat: (async (messages: never, options?: never) => {
+          seen.push({ messages: messages as never, options: options as never });
+          return (script.shift() ?? textTurn("done")) as never;
+        }) as never,
+        setLowComputeMode: () => {},
+        getDefaultModel: () => "fake",
+      };
+      inbox(db, "m17", "Look at the screen");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      expect(seen.length).toBeGreaterThanOrEqual(2);
+      expect(seen[0].options?.model).toBeUndefined();
+      const last = seen[1].messages[seen[1].messages.length - 1];
+      expect(last.images?.[0]?.startsWith("data:image/png;base64,")).toBe(true);
+      expect(seen[1].options?.model).toBe("test-vision");
+    } finally {
+      vi.unstubAllEnvs();
+      db.close();
+    }
+  });
+
+  it("screenshot without capture support fails honestly", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = { exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }) };
+      const inference = scriptedInference([
+        toolTurn("screenshot", {}, "Looking."),
+        toolTurn("finish", { status: "done", summary: "No screen." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m18", "Look at the screen");
+      const events: AgentLoopEvent[] = [];
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => events.push(e),
+      });
+      const obs = events.filter((e) => e.type === "observation") as Array<{ output: string }>;
+      expect(obs.some((o) => o.output.includes("unavailable"))).toBe(true);
+      expect(events.some((e) => e.type === "mission-completed")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
 });

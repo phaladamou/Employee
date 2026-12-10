@@ -17,6 +17,13 @@ function turn(overrides: Partial<AgentTurn>): AgentTurn {
 }
 
 describe("buildContextMessages history", () => {
+  it("attaches pending images to the last user message", () => {
+    const msgs = buildContextMessages("sys", [], { content: "see", source: "system", images: ["data:image/png;base64,AAA"] });
+    const last = msgs[msgs.length - 1];
+    expect(last.role).toBe("user");
+    expect(last.images).toEqual(["data:image/png;base64,AAA"]);
+  });
+
   it("replays operator messages as instructions", () => {
     const msgs = buildContextMessages(
       "sys",

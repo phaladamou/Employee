@@ -50,6 +50,9 @@ importers:
       react:
         specifier: ^19.3.1
         version: 19.3.1
+      screenshot-desktop:
+        specifier: ^1.15.8
+        version: 1.15.8
       simple-git:
         specifier: ^3.24.0
         version: 3.30.0
@@ -1090,6 +1093,9 @@ packages:
 
   scheduler@0.28.0:
     resolution: {integrity: sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw==}
+
+  screenshot-desktop@1.15.8:
+    resolution: {integrity: sha512-jJdAPgNokf2/KBMGsqQTGoC1if5CjAjDzm5FnJH9aAesYXO9s/6QoN6I8R5umihJsDDBPw50CdbAtdgaZqdmfw==}
 
   section-matter@1.0.0:
     resolution: {integrity: sha512-vfD3pmTzGpufjScBh50YHKzEu2lxBWhVEHsNGoEXmCmn2hKGfeNLYMzCJpe8cD7gqX7TJluOVpBkAequ6dgMmA==}
@@ -2173,6 +2179,8 @@ snapshots:
   safe-buffer@5.2.1: {}
 
   scheduler@0.28.0: {}
+
+  screenshot-desktop@1.15.8: {}
 
   section-matter@1.0.0:
     dependencies:

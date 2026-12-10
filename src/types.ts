@@ -154,6 +154,8 @@ export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
   tool_calls?: InferenceToolCall[];
+  /** Attached images as data URLs (text stays in content; providers translate). */
+  images?: string[];
 }
 
 export interface InferenceToolCall {
@@ -694,6 +696,8 @@ export interface DomainRegistration {
 
 export interface localClient {
   exec(command: string, timeout?: number): Promise<ExecResult>;
+  /** Screen capture as PNG/JPEG bytes (absent where capture is unsupported). */
+  screenshot?: () => Promise<Buffer>;
   writeFile(path: string, content: string): Promise<void>;
   readFile(path: string): Promise<string>;
   exposePort(port: number): Promise<PortInfo>;

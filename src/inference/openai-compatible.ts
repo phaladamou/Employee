@@ -67,6 +67,21 @@ function asToolCalls(value: unknown): InferenceToolCall[] | undefined {
   return calls.length > 0 ? calls : undefined;
 }
 
+/** Wire shape: plain messages pass through; images become content parts. */
+function toWireMessages(messages: ChatMessage[]): unknown[] {
+  return messages.map((m) => {
+    if (!m.images || m.images.length === 0) return m;
+    return {
+      ...m,
+      images: undefined,
+      content: [
+        { type: "text", text: m.content },
+        ...m.images.map((url) => ({ type: "image_url", image_url: { url } })),
+      ],
+    };
+  });
+}
+
 /**
  * Chat-completions client for any OpenAI-compatible endpoint
  * (OpenAI, DeepSeek, OpenRouter, Together, Ollama, ...).
@@ -95,7 +110,7 @@ export function createOpenAICompatibleInference(
           },
           body: JSON.stringify({
             model: model || defaultModel,
-            messages,
+            messages: toWireMessages(messages),
             ...rest,
           }),
           signal: timeoutSignal(timeoutMs),
@@ -161,7 +176,7 @@ export function createOpenAICompatibleInference(
           },
           body: JSON.stringify({
             model: model || defaultModel,
-            messages,
+            messages: toWireMessages(messages),
             ...rest,
             stream: true,
           }),

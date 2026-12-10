@@ -68,6 +68,7 @@
     "ora": "^8.0.0",
     "pngjs": "^7.0.0",
     "react": "^19.3.1",
+    "screenshot-desktop": "^1.15.8",
     "simple-git": "^3.24.0",
     "ulid": "^2.3.0",
     "yaml": "^2.4.0"

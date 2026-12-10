@@ -54,6 +54,24 @@ describe("createOpenAICompatibleInference", () => {
     expect(headers["Authorization"]).toBe("Bearer k");
   });
 
+  it("sends attached images as content parts without the sidecar field", async () => {
+    const seen = mockFetchOnce(openAICompletion());
+    const client = createOpenAICompatibleInference({
+      apiKey: "k",
+      baseUrl: "https://api.example.com/v1/",
+      defaultModel: "m",
+    });
+
+    await client.chat([{ role: "user", content: "look", images: ["data:image/png;base64,AAA"] }]);
+
+    const body = JSON.parse(String(seen.init().body));
+    expect(body.messages[0].images).toBeUndefined();
+    expect(body.messages[0].content).toEqual([
+      { type: "text", text: "look" },
+      { type: "image_url", image_url: { url: "data:image/png;base64,AAA" } },
+    ]);
+  });
+
   it("uses the default model unless overridden per call", async () => {
     mockFetchOnce(openAICompletion());
     const client = createOpenAICompatibleInference({

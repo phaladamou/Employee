@@ -21,6 +21,7 @@ import { filterRelevantMemories } from "../memory/memory-filter.js";
 import { verifyArtifacts } from "../orchestration/verify.js";
 import { generateFollowUps } from "../orchestration/suggestions.js";
 import type { AgentLoopEventHandler } from "./loop-events.js";
+import { imageDataUrl, visionModel } from "./vision.js";
 
 const logger = createLogger("loop");
 
@@ -156,7 +157,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   };
 
   const initialMessages = claimInboxMessages(db.raw, 10);
-  let pendingInput: { content: string; source: "inbox" | "system" | "wakeup" } | undefined;
+  let pendingInput: { content: string; source: "inbox" | "system" | "wakeup"; images?: string[] } | undefined;
   let pendingFirstDecision: { thinking: string; toolCalls: any[] } | undefined;
   let missionActive = false;
   if (initialMessages.length > 0) {
@@ -335,7 +336,12 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       } else {
         log(config, "[THINK] Routing inference...");
         const inferenceTools = toolsToInferenceFormat(tools);
-        const routerResult = await inference.chat(messages, { tools: inferenceTools });
+        const turnImages = currentInput?.images ?? [];
+        const override = turnImages.length > 0 ? visionModel() : "";
+        const routerResult = await inference.chat(
+          messages,
+          override !== "" ? { tools: inferenceTools, model: override } : { tools: inferenceTools },
+        );
         thinking = routerResult.message?.content || "";
         toolCalls = routerResult.toolCalls || [];
       }
@@ -510,7 +516,21 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           if (recentOutputs.length > 6) recentOutputs.shift();
         }
         const todos = formatTodos(session.todos);
-        pendingInput = { content: (todos !== "" ? todos + "\n" : "") + "Continue." + feedback, source: "system" };
+        let shotImages: string[] | undefined;
+        if (toolName === "screenshot" && obs.success) {
+          const shotPath = /Screenshot saved: (\S+)/.exec(obs.stdout || "")?.[1];
+          const dataUrl = shotPath !== undefined ? imageDataUrl(shotPath) : undefined;
+          if (dataUrl !== undefined) {
+            shotImages = [dataUrl];
+          } else {
+            feedback += "\n[Vision: the screenshot file could not be read back — describe it by path only.]";
+          }
+        }
+        pendingInput = {
+          content: (todos !== "" ? todos + "\n" : "") + "Continue." + feedback,
+          source: "system",
+          ...(shotImages !== undefined ? { images: shotImages } : {}),
+        };
       } else {
         // The agent is talking, not acting: show it and continue. No imposed close.
         if ((thinking || "").trim() !== "") {

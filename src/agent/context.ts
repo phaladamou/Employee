@@ -88,7 +88,7 @@ function estimateTurnTokens(turn: AgentTurn): number {
 export function buildContextMessages(
   systemPrompt: string,
   recentTurns: AgentTurn[],
-  pendingInput?: { content: string; source: string },
+  pendingInput?: { content: string; source: string; images?: string[] },
   options?: {
     budget?: TokenBudget;
     inference?: InferenceClient;
@@ -229,6 +229,7 @@ export function buildContextMessages(
     messages.push({
       role: "user",
       content: `[${pendingInput.source}] ${pendingInput.content}`,
+      ...(pendingInput.images && pendingInput.images.length > 0 ? { images: pendingInput.images } : {}),
     });
   }
 
