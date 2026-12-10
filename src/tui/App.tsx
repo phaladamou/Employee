@@ -299,6 +299,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
   const [running, setRunning] = useState(false);
   // Waiting indicator: seconds since launch, until the first real response.
   const [thinkSecs, setThinkSecs] = useState(0);
+  const [blinkOn, setBlinkOn] = useState(true);
   const [responded, setResponded] = useState(true);
   const runStartRef = useRef(0);
   // Missions typed while one runs wait here, visibly, and start on their own.
@@ -548,6 +549,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
     if (!running) return;
     const timer = setInterval(() => {
       setThinkSecs(Math.floor((Date.now() - runStartRef.current) / 1000));
+      setBlinkOn((v) => !v);
     }, 500);
     return () => clearInterval(timer);
   }, [running]);
@@ -639,7 +641,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
       <Box borderStyle="single" borderTop={false} borderBottom={false} flexDirection="column" paddingX={1}>
         {running && !responded && (
           <Box>
-            <Text dimColor>Thinking ({thinkSecs}s)</Text>
+            <Text><Text color="cyan">{blinkOn ? "\u25c6 " : "\u25c7 "}</Text><Text dimColor>Thinking ({thinkSecs}s)</Text></Text>
           </Box>
         )}
         {liveStep && (
