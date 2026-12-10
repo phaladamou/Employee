@@ -714,7 +714,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
             </Text>
           </Box>
         )}
-        <Box height={5} />
+        <Box height={2} />
         {menuOpen && (
           <Box flexDirection="column" borderStyle="round" borderColor="cyan" paddingX={1} marginTop={1}>
             {menuItems.map((item, i) => (
