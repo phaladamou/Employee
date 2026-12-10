@@ -1,6 +1,10 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "ink-testing-library";
+import { PNG } from "pngjs";
 
 import { App, type TuiRunner } from "../../tui/App.js";
 import type { AgentLoopEvent } from "../../agent/loop-events.js";
@@ -256,6 +260,35 @@ describe("TUI App", () => {
     const frame = lastFrame() ?? "";
     expect(frame).toContain("Hi, I'm Employee");
     expect(frame).not.toContain("Connection info\n");
+    unmount();
+  });
+
+  it("renders message images as art without flashing the markdown", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "employee-img-app-"));
+    const file = path.join(dir, "tiny.png");
+    const png = new PNG({ width: 4, height: 2 });
+    for (let i = 0; i < png.data.length; i += 4) {
+      png.data[i] = 255;
+      png.data[i + 3] = 255;
+    }
+    fs.writeFileSync(file, PNG.sync.write(png));
+    stdin.write("show me");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    runner.calls[0].onEvent({ type: "message", text: `Here it is:\n![tiny](${file})` });
+    let frame = "";
+    for (let i = 0; i < 60 && !frame.includes("🖼"); i++) {
+      await tick();
+      frame = lastFrame() ?? "";
+    }
+    expect(frame).toContain("▀");
+    expect(frame).toContain("🖼 tiny (4×2)");
+    expect(frame).not.toContain("![tiny]");
     unmount();
   });
 });

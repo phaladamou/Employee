@@ -3,6 +3,7 @@ import { Box, Static, Text, useApp, useInput, useStdout } from "ink";
 import TextInput from "ink-text-input";
 
 import type { AgentLoopEvent } from "../agent/loop-events.js";
+import { resolveMessageImages } from "./image.js";
 import { eventToLines, makeLine, type ChatLine } from "./lines.js";
 import { parseInlineMarkdown, parseTableBlock, tableWidths, truncateCell, type MdTable } from "./markdown.js";
 
@@ -299,6 +300,8 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
   }, []);
   const [streaming, setStreaming] = useState("");
   const [selSugg, setSelSugg] = useState(0);
+  // Image messages resolve async: chain them so two in a row keep order.
+  const imageQueue = useRef(Promise.resolve());
   const menuItems = [MENU_CLEAR, MENU_INFO, `${MENU_VERBOSE}: ${verbose ? "on" : "off"}`, MENU_QUIT];
 
   const appendBlocks = useCallback((next: Block[]) => {
@@ -334,6 +337,15 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
       }
       if (event.type === "message") {
         setStreaming("");
+        if (event.text.includes("![") && event.text.includes("](")) {
+          // Images resolve BEFORE append: history gains complete art, never
+          // a placeholder that rewrites (no flash, no reorder).
+          imageQueue.current = imageQueue.current
+            .then(() => resolveMessageImages(event.text))
+            .then((resolved) => appendLines([makeLine("agent", resolved)]))
+            .catch(() => appendLines([makeLine("agent", event.text)]));
+          return;
+        }
       }
       if (event.type === "thought") {
         // Verbose filters at append time: history stays append-only.
