@@ -249,7 +249,7 @@ function LineView({ line, agentName }: { line: ChatLine; agentName: string }): R
       );
     case "thought":
       return (
-        <Text dimColor italic>
+        <Text color="gray">
           <RichText text={line.text} />
         </Text>
       );
