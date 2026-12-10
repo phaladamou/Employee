@@ -1,21 +1,17 @@
-/** Tiny 3-row digital digits for the waiting indicator (no dependency). */
+/** Tiny 3-row block text for the waiting indicator (no dependency). */
 const GLYPHS: Record<string, string[]> = {
-  "0": [" _ ", "| |", "|_|"],
-  "1": ["   ", "  |", "  |"],
-  "2": [" _ ", " _|", "|_ "],
-  "3": [" _ ", " _|", " _|"],
-  "4": ["   ", "|_|", "  |"],
-  "5": [" _ ", "|_ ", " _|"],
-  "6": [" _ ", "|_ ", "|_|"],
-  "7": [" _ ", "  |", "  |"],
-  "8": [" _ ", "|_|", "|_|"],
-  "9": [" _ ", "|_|", " _|"],
+  t: ["███", " █ ", " █ "],
+  h: ["█ █", "███", "█ █"],
+  i: ["███", " █ ", "███"],
+  n: ["██ ", "█ █", "█ █"],
+  k: ["█ █", "██ ", "█ █"],
+  g: [" ██", "█  ", "███"],
 };
 
-/** Render digits as exactly 3 rows; unknown chars become blanks. */
-export function bigDigits(text: string): [string, string, string] {
+/** Render text as exactly 3 rows; unknown chars become blanks. */
+export function bigText(text: string): [string, string, string] {
   const rows = ["", "", ""];
-  for (const ch of text) {
+  for (const ch of text.toLowerCase()) {
     const g = GLYPHS[ch] ?? ["   ", "   ", "   "];
     rows[0] += g[0] + " ";
     rows[1] += g[1] + " ";

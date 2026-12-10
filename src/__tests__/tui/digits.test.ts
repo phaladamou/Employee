@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { bigDigits } from "../../tui/digits.js";
+import { bigText } from "../../tui/digits.js";
 
-describe("bigDigits", () => {
-  it("renders three rows", () => {
-    const rows = bigDigits("12");
+describe("bigText", () => {
+  it("renders three block rows", () => {
+    const rows = bigText("hi");
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toBe("     _");
-    expect(rows[1]).toBe("  |  _|");
-    expect(rows[2]).toBe("  | |_");
+    expect(rows[0]).toBe("█ █ ███");
+    expect(rows[1]).toBe("███  █");
+    expect(rows[2]).toBe("█ █ ███");
   });
 
   it("blanks unknown chars", () => {
-    expect(bigDigits("a")).toEqual(["", "", ""]);
+    expect(bigText("?")).toEqual(["", "", ""]);
   });
 });
