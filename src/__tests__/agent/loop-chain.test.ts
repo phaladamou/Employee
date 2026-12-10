@@ -503,4 +503,59 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("all-checked mirror shows when the agent acts instead of finishing", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = { exec: async () => ({ stdout: "again", stderr: "", exitCode: 0 }) };
+      const inference = scriptedInference([
+        toolTurn("set_plan", { todos: [{ content: "Sort files", status: "completed" }] }, "Planned."),
+        toolTurn("exec", { command: "re-verify" }, "Verifying again."),
+        toolTurn("finish", { status: "done", summary: "Sorted." }, "Done."),
+        textTurn("1. A\\n2. B"),
+      ]);
+      inbox(db, "m13", "Sort the files");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("every plan item is already checked"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("churn mirror shows when the plan is rewritten without progress", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = { exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }) };
+      const plan = { todos: [{ content: "Sort files", status: "pending" }] };
+      const inference = scriptedInference([
+        toolTurn("set_plan", plan, "Planning."),
+        toolTurn("set_plan", plan, "Re-planning."),
+        toolTurn("finish", { status: "done", summary: "Sorted." }, "Done."),
+        textTurn("1. A\\n2. B"),
+      ]);
+      inbox(db, "m14", "Sort the files");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("rewrote the plan without finishing anything"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
 });

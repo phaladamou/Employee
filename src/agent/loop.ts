@@ -272,6 +272,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let stallCount = 0;
   // Echo mirror: normalized recent outputs; re-seeing one means no new info.
   const recentOutputs: string[] = [];
+  // Churn mirror: set_plan rewrites without anything getting finished.
+  let setPlanCalls = 0;
+  let completedAtLastSetPlan = 0;
 
   while (running) {
     if (options.shouldCancel?.()) {
@@ -365,6 +368,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         log(config, "[TOOL] " + toolName + " " + JSON.stringify(callArgs).slice(0, 200));
         emit?.({ type: "tool", name: toolName, args: callArgs });
         missionControl.reportToolExecuted();
+        const allCheckedBefore = session.todos.length > 0 && session.todos.every((t) => t.status === "completed");
 
         const callResult = await executeTool(toolName, callArgs, tools, { identity, config, db, local, inference, session } as any);
         const obs = callResult.error
@@ -417,6 +421,22 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
             "\nNote: this exact call has now run " +
             repeatCount +
             " times. Your method: stop re-reading, form a hypothesis and test it by editing.";
+        }
+        if (allCheckedBefore && toolName !== "finish") {
+          feedback +=
+            "\nNote: every plan item is already checked, yet you called " +
+            toolName +
+            " instead of finish. Your method: deliver and call finish now \u2014 no more tools.";
+        }
+        if (toolName === "set_plan" && obs.success) {
+          setPlanCalls += 1;
+          const completedNow = session.todos.filter((t) => t.status === "completed").length;
+          if (setPlanCalls >= 2 && completedNow <= completedAtLastSetPlan) {
+            feedback +=
+              "\nNote: you rewrote the plan without finishing anything since the last rewrite. " +
+              "Your method: work the plan instead of rewriting it; call set_plan only to check items off.";
+          }
+          completedAtLastSetPlan = completedNow;
         }
         const activeSig = session.todos
           .filter((t) => t.status === "in_progress")

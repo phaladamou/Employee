@@ -2887,7 +2887,7 @@ Model: ${ctx.inference.getDefaultModel()}
     {
       name: "set_plan",
       description:
-        "Write or update YOUR task plan: short titled steps you will work through. Mark each step pending, in_progress, or completed as you go. Call again whenever the plan changes. Your plan shows live in the UI.",
+        "Write or update YOUR task plan: short titled steps you will work through. Mark each step pending, in_progress, or completed as you go. Call again only to check steps off or fix a genuinely wrong plan \u2014 never to rewrite the same steps. Your plan shows live in the UI.",
       category: "system",
       riskLevel: "safe",
       parameters: {
@@ -2935,7 +2935,7 @@ Model: ${ctx.inference.getDefaultModel()}
     {
       name: "finish",
       description:
-        "Declare the mission over: status done (delivered AND verified by your own tool output) or stuck (blocked: explain what is missing). The session ends after this call — be honest.",
+        "Declare the mission over: status done (delivered AND verified by tool output seen in this mission) or stuck (blocked: explain what is missing). The session ends after this call — be honest.",
       category: "system",
       riskLevel: "safe",
       parameters: {
