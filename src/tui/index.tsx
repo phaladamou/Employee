@@ -7,7 +7,7 @@ import { render } from "ink";
 
 import { StructuredLogger } from "../observability/logger.js";
 import { checkCapabilities, formatMissingCapabilities } from "../config/capabilities.js";
-import { buildTuiContext, submitMission } from "./bridge.js";
+import { buildTuiContext, cancelMission, submitMission } from "./bridge.js";
 import { App, type TuiRunner } from "./App.js";
 
 // The TUI owns the screen: silence every log line from the engine.
@@ -23,6 +23,7 @@ const tui = buildTuiContext({ dbPath, agentName, apiKey, baseUrl, model });
 
 const runner: TuiRunner = {
   submitMission: (mission, onEvent) => submitMission(tui, mission, onEvent),
+  cancelMission: () => cancelMission(tui),
 };
 
 for (const line of formatMissingCapabilities(checkCapabilities())) {
@@ -36,4 +37,6 @@ render(
     connectionLabel={`${model} @ ${baseUrl}`}
     debugKeys={process.env.EMPLOYEE_TUI_DEBUG === "1"}
   />,
+  // Ctrl+C is ours: stop the running mission, or quit when idle.
+  { exitOnCtrlC: false },
 );

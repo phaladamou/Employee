@@ -16,6 +16,7 @@ function makeRunner(): TuiRunner & { calls: Array<{ mission: string; onEvent: (e
     submitMission: vi.fn(async (mission: string, onEvent: (e: AgentLoopEvent) => void) => {
       calls.push({ mission, onEvent });
     }),
+    cancelMission: vi.fn(),
   };
 }
 
@@ -311,6 +312,67 @@ describe("TUI App", () => {
     expect(frame).toContain("▀");
     expect(frame).toContain("🖼 tiny (4×2)");
     expect(frame).not.toContain("![tiny]");
+    unmount();
+  });
+
+  it("queues missions typed while running and starts them in order", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const calls: string[] = [];
+    const runner: TuiRunner = {
+      submitMission: vi.fn(async (mission: string) => {
+        calls.push(mission);
+        if (calls.length === 1) await gate;
+      }),
+      cancelMission: vi.fn(),
+    };
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("First");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    stdin.write("Second");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    expect(lastFrame() ?? "").toContain("Queue (1)");
+    expect(calls).toEqual(["First"]);
+    release();
+    await tick();
+    await tick();
+    await tick();
+    expect(calls).toEqual(["First", "Second"]);
+    unmount();
+  });
+
+  it("ctrl+C cancels the running mission instead of quitting", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const cancelMission = vi.fn();
+    const runner: TuiRunner = {
+      submitMission: vi.fn(async () => {
+        await gate;
+      }),
+      cancelMission,
+    };
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("Long");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    stdin.write("\x03");
+    await tick();
+    expect(cancelMission).toHaveBeenCalledTimes(1);
+    expect(lastFrame() ?? "").toContain("Stopping…");
+    release();
     unmount();
   });
 });

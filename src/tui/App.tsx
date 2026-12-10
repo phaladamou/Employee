@@ -9,6 +9,7 @@ import { parseInlineMarkdown, parseTableBlock, tableWidths, truncateCell, type M
 
 export interface TuiRunner {
   submitMission(mission: string, onEvent: (event: AgentLoopEvent) => void): Promise<void>;
+  cancelMission(): void;
 }
 
 interface AppProps {
@@ -286,6 +287,9 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
   const liveTodosRef = useRef<TodoItem[]>([]);
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
+  // Missions typed while one runs wait here, visibly, and start on their own.
+  const [queue, setQueue] = useState<string[]>([]);
+  const queueRef = useRef<string[]>([]);
   const [agentState, setAgentState] = useState("idle");
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -434,24 +438,50 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
     [appendLines, appendBlocks],
   );
 
-  const submitText = useCallback(
+  const pumpRef = useRef(() => {});
+  const launch = useCallback(
     (text: string) => {
-      const clean = text.trim();
-      if (clean === "" || running || menuOpen) return;
-      appendLines([makeLine("user", clean)]);
+      appendLines([makeLine("user", text)]);
       setInput("");
       setSuggestions([]);
       streamingRef.current = "";
       setStreaming("");
       setRunning(true);
       void runner
-        .submitMission(clean, handleEvent)
+        .submitMission(text, handleEvent)
         .catch((err: unknown) =>
           appendLines([makeLine("error", `Mission failed: ${err instanceof Error ? err.message : String(err)}`)]),
         )
-        .finally(() => setRunning(false));
+        .finally(() => {
+          setRunning(false);
+          pumpRef.current();
+        });
     },
-    [appendLines, handleEvent, menuOpen, runner, running],
+    [appendLines, handleEvent, runner],
+  );
+  const pumpQueue = useCallback(() => {
+    const next = queueRef.current[0];
+    if (next === undefined) return;
+    queueRef.current = queueRef.current.slice(1);
+    setQueue(queueRef.current);
+    launch(next);
+  }, [launch]);
+  pumpRef.current = pumpQueue;
+
+  const submitText = useCallback(
+    (text: string) => {
+      const clean = text.trim();
+      if (clean === "" || menuOpen) return;
+      if (running) {
+        // Input never blocks: typed missions wait visibly in the queue.
+        queueRef.current = [...queueRef.current, clean];
+        setQueue(queueRef.current);
+        setInput("");
+        return;
+      }
+      launch(clean);
+    },
+    [launch, menuOpen, running],
   );
 
   const handleSubmit = useCallback(
@@ -496,6 +526,16 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
   );
 
   useInput((inputKey, key) => {
+    if (key.ctrl && inputKey === "c") {
+      // Ctrl+C stops the running mission; idle Ctrl+C quits as before.
+      if (running) {
+        appendLines([makeLine("info", "Stopping…")]);
+        runner.cancelMission();
+      } else {
+        exit();
+      }
+      return;
+    }
     if (debugKeys) {
       appendLines([
         makeLine(
@@ -589,6 +629,18 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
             ))}
           </Box>
         )}
+        {queue.length > 0 && (
+          <Box flexDirection="column" marginTop={1}>
+            <Text dimColor>Queue ({queue.length}):</Text>
+            {queue.map((q, i) => (
+              // eslint-disable-next-line react/no-array-index-key
+              <Text key={i} dimColor>
+                {"  "}
+                {i + 1}. {q.slice(0, 100)}
+              </Text>
+            ))}
+          </Box>
+        )}
         {streaming !== "" && (
           <Box>
             <Text>
@@ -628,17 +680,13 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
           borderRight={false}
         >
           <Text color="cyan" bold>❯ </Text>
-          {running ? (
-            <Text dimColor>Working… (input paused)</Text>
-          ) : (
-            <TextInput
-              value={input}
-              onChange={handleChange}
-              onSubmit={handleSubmit}
-              placeholder="Type a mission and press Enter…"
-              focus={!menuOpen}
-            />
-          )}
+          <TextInput
+            value={input}
+            onChange={handleChange}
+            onSubmit={handleSubmit}
+            placeholder={running ? "Working… type to queue, Enter to add" : "Type a mission and press Enter…"}
+            focus={!menuOpen}
+          />
         </Box>
         <Box justifyContent="space-between">
           <Text>
