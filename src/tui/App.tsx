@@ -17,6 +17,8 @@ interface AppProps {
   agentName: string;
   connectionLabel: string;
   debugKeys?: boolean;
+  /** Resumed history, oldest first (empty for a new session). */
+  initialLines?: ChatLine[];
 }
 
 const MENU_CLEAR = "Clear chat";
@@ -266,7 +268,7 @@ function LineView({ line, agentName }: { line: ChatLine; agentName: string }): R
   }
 }
 
-export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps): React.JSX.Element {
+export function App({ runner, agentName, connectionLabel, debugKeys, initialLines }: AppProps): React.JSX.Element {
   const { exit } = useApp();
   const { stdout } = useStdout();
   const stdoutCols = (stdout as Partial<NodeJS.WriteStream> | undefined)?.columns;
@@ -278,6 +280,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys }: AppProps)
   const [history, setHistory] = useState<Block[]>(() => [
     makeEdge(),
     { type: "line", line: welcomeLine(agentName) },
+    ...(initialLines ?? []).map((line) => ({ type: "line" as const, line })),
   ]);
   // The running step lives in the small dynamic area and joins history on completion.
   const [liveStep, setLiveStep] = useState<StepBlock | null>(null);

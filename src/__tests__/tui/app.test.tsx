@@ -7,6 +7,7 @@ import { render } from "ink-testing-library";
 import { PNG } from "pngjs";
 
 import { App, type TuiRunner } from "../../tui/App.js";
+import { makeLine } from "../../tui/lines.js";
 import type { AgentLoopEvent } from "../../agent/loop-events.js";
 
 function makeRunner(): TuiRunner & { calls: Array<{ mission: string; onEvent: (e: AgentLoopEvent) => void }> } {
@@ -346,6 +347,23 @@ describe("TUI App", () => {
     await tick();
     await tick();
     expect(calls).toEqual(["First", "Second"]);
+    unmount();
+  });
+
+  it("renders resumed history above new work", async () => {
+    const runner = makeRunner();
+    const { lastFrame, unmount } = render(
+      <App
+        runner={runner}
+        agentName="Employee"
+        connectionLabel="test"
+        initialLines={[makeLine("user", "Old ask"), makeLine("agent", "Old answer")]}
+      />,
+    );
+    await tick();
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("Old ask");
+    expect(frame).toContain("Old answer");
     unmount();
   });
 
