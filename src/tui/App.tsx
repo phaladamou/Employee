@@ -81,6 +81,7 @@ function StepView({ step }: { step: StepBlock }): React.JSX.Element {
     return (
       <Box flexDirection="column">
         <Text>
+          <Text color="cyan" blink>◆ </Text>
           <Text color="yellow">⚙ {step.tool}</Text>
           <Text dimColor> {step.args} …</Text>
         </Text>
