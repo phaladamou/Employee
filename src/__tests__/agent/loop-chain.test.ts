@@ -441,6 +441,37 @@ describe("runAgentLoop chaining", () => {
     }
   });
 
+  it("echo mirror shows when a result repeats under different commands", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const outputs = ["OUT-X", "OUT-Y", "OUT-X"];
+      const localStub = {
+        exec: async () => ({ stdout: outputs.shift() || "OUT-Z", stderr: "", exitCode: 0 }),
+      };
+      const inference = scriptedInference([
+        toolTurn("exec", { command: "first" }, "One."),
+        toolTurn("exec", { command: "second" }, "Two."),
+        toolTurn("exec", { command: "third" }, "Three."),
+        toolTurn("finish", { status: "done", summary: "Saw the echo, stopped." }, "Done."),
+        textTurn("1. A\n2. B"),
+      ]);
+      inbox(db, "m12", "Check things");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("already seen above"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
   it("text turns during a mission show and continue without closing", async () => {
     const db = createDatabase(tempDbPath());
     try {

@@ -270,6 +270,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   // Stall mirror: turns spent without the active plan item advancing.
   let lastActiveSig = "";
   let stallCount = 0;
+  // Echo mirror: normalized recent outputs; re-seeing one means no new info.
+  const recentOutputs: string[] = [];
 
   while (running) {
     if (options.shouldCancel?.()) {
@@ -433,6 +435,15 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
             "\nNote: the active plan item has not advanced for " +
             stallCount +
             " turns. Your method: finish it and check it off, or call finish(stuck) with the reason.";
+        }
+        const normOut = (obs.stdout || obs.stderr || "").replace(/\s+/g, " ").trim().slice(0, 500);
+        if (normOut !== "" && recentOutputs.includes(normOut)) {
+          feedback +=
+            "\nNote: this exact result was already seen above — no new information. " +
+            "Your method: verify once per deliverable, then deliver or call finish.";
+        } else if (normOut !== "") {
+          recentOutputs.push(normOut);
+          if (recentOutputs.length > 6) recentOutputs.shift();
         }
         const todos = formatTodos(session.todos);
         pendingInput = { content: (todos !== "" ? todos + "\n" : "") + "Continue." + feedback, source: "system" };
