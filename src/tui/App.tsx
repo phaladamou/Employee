@@ -5,6 +5,7 @@ import TextInput from "ink-text-input";
 import type { AgentLoopEvent, TodoItem } from "../agent/loop-events.js";
 import { resolveMessageImages } from "./image.js";
 import { eventToLines, makeLine, type ChatLine } from "./lines.js";
+import { bigText } from "./digits.js";
 import { parseInlineMarkdown, parseTableBlock, tableWidths, truncateCell, type MdTable } from "./markdown.js";
 
 export interface TuiRunner {
@@ -638,8 +639,14 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
 
       <Box borderStyle="single" borderTop={false} borderBottom={false} flexDirection="column" paddingX={1}>
         {running && !responded && (
-          <Box>
-            <Text dimColor>Thinking ({thinkSecs}s)</Text>
+          <Box flexDirection="column">
+            {bigText("Thinking").map((row, i) => (
+              // eslint-disable-next-line react/no-array-index-key
+              <Text key={i} color="cyan" bold>
+                {row}
+              </Text>
+            ))}
+            <Text dimColor>({thinkSecs}s)</Text>
           </Box>
         )}
         {liveStep && (
