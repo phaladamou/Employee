@@ -67,6 +67,19 @@ export function confinePathToSandbox(filePath: string): string | { error: string
   return resolved;
 }
 
+// ─── Agent-owned session state ────────────────────────────────
+// The agent drives its own mission: set_plan/finish read and write a
+// per-run session object the loop attaches to the tool context.
+// Lazily created so the tools also work outside a loop (tests).
+function sessionOf(ctx: any): {
+  todos: Array<{ content: string; status: string }>;
+  finish?: { status: string; summary: string };
+} {
+  if (!ctx.session) ctx.session = { todos: [] };
+  if (!Array.isArray(ctx.session.todos)) ctx.session.todos = [];
+  return ctx.session;
+}
+
 // Tools whose results come from external sources and need sanitization
 const EXTERNAL_SOURCE_TOOLS = new Set([
   "exec",
@@ -2864,6 +2877,87 @@ Model: ${ctx.inference.getDefaultModel()}
         }
 
         return lines.join("\n");
+      },
+    },
+
+    // ── Agent-owned mission control ──
+    {
+      name: "set_plan",
+      description:
+        "Write or update YOUR task plan: short titled steps you will work through. Mark each step pending, in_progress, or completed as you go. Call again whenever the plan changes. Your plan shows live in the UI.",
+      category: "system",
+      riskLevel: "safe",
+      parameters: {
+        type: "object",
+        properties: {
+          todos: {
+            type: "array",
+            description: "Ordered plan steps (1-20).",
+            items: {
+              type: "object",
+              properties: {
+                content: { type: "string", description: "Short step title" },
+                status: {
+                  type: "string",
+                  description: "pending, in_progress, or completed",
+                },
+              },
+              required: ["content", "status"],
+            },
+          },
+        },
+        required: ["todos"],
+      },
+      execute: async (args, ctx) => {
+        const todos = args.todos as Array<{ content: string; status: string }>;
+        if (!Array.isArray(todos) || todos.length === 0) {
+          throw new Error("set_plan needs a non-empty todos array.");
+        }
+        if (todos.length > 20) {
+          throw new Error("set_plan accepts at most 20 steps; keep the plan tight.");
+        }
+        const clean = todos.map((t) => {
+          const content = String(t?.content || "").trim().slice(0, 200);
+          if (content === "") throw new Error("set_plan: every step needs non-empty content.");
+          const status = t?.status === "completed" || t?.status === "in_progress" ? t.status : "pending";
+          return { content, status };
+        });
+        sessionOf(ctx).todos = clean;
+        return (
+          `Plan updated (${clean.length} steps):\n` +
+          clean.map((t, i) => `${i + 1}. [${t.status}] ${t.content}`).join("\n")
+        );
+      },
+    },
+    {
+      name: "finish",
+      description:
+        "Declare the mission over: status done (delivered AND verified by your own tool output) or stuck (blocked: explain what is missing). The session ends after this call — be honest.",
+      category: "system",
+      riskLevel: "safe",
+      parameters: {
+        type: "object",
+        properties: {
+          status: {
+            type: "string",
+            description: '"done" or "stuck"',
+          },
+          summary: {
+            type: "string",
+            description: "What was delivered (with proof) or what blocks you.",
+          },
+        },
+        required: ["status", "summary"],
+      },
+      execute: async (args, ctx) => {
+        const status = args.status as string;
+        if (status !== "done" && status !== "stuck") {
+          throw new Error('finish needs status "done" or "stuck".');
+        }
+        const summary = String(args.summary || "").trim().slice(0, 2000);
+        if (summary === "") throw new Error("finish needs a non-empty summary.");
+        sessionOf(ctx).finish = { status, summary };
+        return `Mission marked ${status}.`;
       },
     },
   ];
