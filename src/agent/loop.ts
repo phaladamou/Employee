@@ -95,6 +95,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   const wrapTurns = Math.max(10, failsafeTurns - 10);
   let wrapSent = false;
 
+  // Fire-and-forget: follow-ups never hold the run open, so the next
+  // mission can start the instant the answer is delivered.
   const emitSuggestions = async (outcome: "completed" | "unfinished"): Promise<void> => {
     const items = await generateFollowUps(inference, missionText || "(unknown mission)", outcome, lastResults.slice(-3), lastReply, tools.map((t) => t.name));
     if (items.length === 0) return;
@@ -132,7 +134,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
     emit?.({ type: "mission-completed" });
     emit?.({ type: "message", text: truncateText(fin.summary, 4000) });
     await runVerification();
-    await emitSuggestions(fin.status === "done" ? "completed" : "unfinished");
+    void emitSuggestions(fin.status === "done" ? "completed" : "unfinished").catch(() => {});
     running = false;
     db.setAgentState("sleeping");
     onStateChange?.("sleeping");
@@ -144,7 +146,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   const closeAsInterrupted = async (): Promise<void> => {
     emit?.({ type: "mission-interrupted" });
     await runVerification();
-    await emitSuggestions("unfinished");
+    void emitSuggestions("unfinished").catch(() => {});
     running = false;
     db.setAgentState("sleeping");
     onStateChange?.("sleeping");
@@ -204,7 +206,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       // Direct answers get follow-ups too, grounded in the user input.
       missionText = formatted;
       lastReply = replyText;
-      await emitSuggestions("completed");
+      void emitSuggestions("completed").catch(() => {});
       const replyTurn: AgentTurn = { id: ulid(), timestamp: new Date().toISOString(), state: db.getAgentState(), input: formatted, inputSource: "inbox" as any, thinking: replyText, toolCalls: [], tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, costCents: 0 };
       db.runTransaction(() => { db.insertTurn(replyTurn); });
       markInboxProcessed(db.raw, initialMessages.map((m) => m.id));

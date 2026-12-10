@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createDatabase } from "../../state/database.js";
 import { runAgentLoop } from "../../agent/loop.js";
@@ -118,7 +118,7 @@ describe("runAgentLoop chaining", () => {
       expect(msg?.type === "message" ? msg.text : "").toContain("I am Employee");
       expect(events.some((e) => e.type === "mission-start")).toBe(false);
       expect(events.some((e) => e.type === "mission-completed")).toBe(false);
-      expect(events.some((e) => e.type === "suggestions")).toBe(true);
+      await vi.waitFor(() => expect(events.some((e) => e.type === "suggestions")).toBe(true));
       expect(db.getRecentTurns(10)).toHaveLength(1);
     } finally {
       db.close();
@@ -167,7 +167,7 @@ describe("runAgentLoop chaining", () => {
       expect(msg?.type === "message" ? msg.text : "").toContain("File written and verified.");
       const verify = events.find((e) => e.type === "verify");
       expect(verify?.type === "verify" ? verify.text : "").toContain("présent");
-      expect(events.some((e) => e.type === "suggestions")).toBe(true);
+      await vi.waitFor(() => expect(events.some((e) => e.type === "suggestions")).toBe(true));
       expect(execCalls).toBe(2);
       const recent = db.getRecentTurns(10);
       expect(recent.some((t) => (t.input || "").includes("- [>] Write file"))).toBe(true);
@@ -267,7 +267,7 @@ describe("runAgentLoop chaining", () => {
       expect(events.some((e) => e.type === "error")).toBe(false);
       expect(events.some((e) => e.type === "mission-interrupted")).toBe(true);
       expect(events.some((e) => e.type === "mission-completed")).toBe(false);
-      expect(events.some((e) => e.type === "suggestions")).toBe(true);
+      await vi.waitFor(() => expect(events.some((e) => e.type === "suggestions")).toBe(true));
       const texts = events.filter((e) => e.type === "message").map((e) => (e as { text: string }).text);
       expect(texts.some((t) => t.includes("Still going"))).toBe(true);
     } finally {
@@ -375,7 +375,7 @@ describe("runAgentLoop chaining", () => {
       expect(events.some((e) => e.type === "mission-interrupted")).toBe(true);
       expect(events.some((e) => e.type === "mission-completed")).toBe(false);
       expect(events.some((e) => e.type === "error")).toBe(false);
-      expect(events.some((e) => e.type === "suggestions")).toBe(true);
+      await vi.waitFor(() => expect(events.some((e) => e.type === "suggestions")).toBe(true));
     } finally {
       db.close();
     }
