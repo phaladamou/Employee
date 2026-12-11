@@ -47,6 +47,15 @@ describe("extractArtifactPaths", () => {
   it("does not mistake profile for file", () => {
     expect(extractArtifactPaths("Check the user profile for details")).toEqual([]);
   });
+
+  it("ignores plain words after fichier, keeps file-ish and quoted names", () => {
+    expect(extractArtifactPaths("regroupe les fichiers par type")).toEqual([]);
+    expect(extractArtifactPaths("écris un fichier texte s'il te plaît")).toEqual([]);
+    expect(extractArtifactPaths("lis le fichier 'rapport'")).toEqual([path.resolve("rapport")]);
+    expect(extractArtifactPaths("sauvegarde dans le fichier description-ecran")).toEqual([
+      path.resolve("description-ecran"),
+    ]);
+  });
 });
 
 describe("buildArtifactCheckCommand", () => {

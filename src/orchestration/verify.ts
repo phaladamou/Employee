@@ -32,10 +32,15 @@ export function extractArtifactPaths(mission: string): string[] {
   // Windows absolute paths (C:\... or C:/...).
   scan(/(^|[\s"'(`])([A-Za-z]:[\\/][\w.\-~][\w.\-/~\\]*)/g);
   // Bare or relative names after "fichier"/"file" (singular or plural).
-  const kw = /(?:\bfichiers?\s+|\bfiles?\s+)([\w][\w.\-]*(?:\/[\w.\-]+)*)/gi;
+  // Only file-ish tokens (dash, dot, slash) or quoted names count — plain
+  // words like "par" in "fichiers par type" are not deliverables.
+  const kw = /(?:\bfichiers?\s+|\bfiles?\s+)(?:"([^"]+)"|'([^']+)'|\u00ab([^\u00bb]+)\u00bb|([\w][\w.\-]*(?:\/[\w.\-]+)*))/gi;
   let k: RegExpExecArray | null;
   while ((k = kw.exec(mission)) !== null) {
-    add(path.resolve(k[1]));
+    const quoted = k[1] ?? k[2] ?? k[3];
+    const bare = k[4];
+    const name = quoted ?? (bare !== undefined && /[.\-_/]/.test(bare) ? bare : undefined);
+    if (name !== undefined) add(path.resolve(name));
     if (found.size >= 10) break;
   }
   return [...found];
