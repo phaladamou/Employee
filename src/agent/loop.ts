@@ -486,7 +486,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           "\n\nLast tool result (" + toolName + ", " + (obs.success ? "ok" : "FAILED") + "):\n" + (obs.stdout || obs.stderr || "(empty)");
         if (servedFromCache) {
           feedback +=
-            "\n[Cache: this file is unchanged since your last read, so this is the memoized content \u2014 re-reading it teaches nothing new.]";
+            "\n[Cache: this file is unchanged since your last read, so this is the memoized content \u2014 re-reading it teaches nothing new. Stop checking and finish.]";
         }
         if (repeatCount >= 3) {
           feedback +=
