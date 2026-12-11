@@ -311,6 +311,16 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let lastShot: string | undefined;
   // Failure mirror: tools keep failing without any plan to show stalling.
   const recentSuccess: boolean[] = [];
+  // Narration echo cut: an identical announcement is shown once (the full
+  // thinking is still saved in the turn).
+  let lastThoughtFirst = "";
+  const emitThoughtOnce = (text: string): void => {
+    const first = text.split("\n")[0].trim().slice(0, 160);
+    if (first === "" || first === lastThoughtFirst) return;
+    lastThoughtFirst = first;
+    log(config, "[THOUGHT] " + text.slice(0, 500));
+    emit?.({ type: "thought", text: text.slice(0, 500) });
+  };
 
   while (running) {
     if (options.shouldCancel?.()) {
@@ -460,10 +470,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
             db.insertTurn(turn);
           });
           onTurnComplete?.(turn);
-          if (thinking && thinking.trim() !== "") {
-            log(config, "[THOUGHT] " + thinking.slice(0, 500));
-            emit?.({ type: "thought", text: thinking.slice(0, 500) });
-          }
+          emitThoughtOnce(thinking);
           turns += 1;
           consecutiveErrors = 0;
           await closeAsFinished();
@@ -607,8 +614,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       });
       onTurnComplete?.(turn);
       if (thinking && toolCalls.length > 0) {
-        log(config, "[THOUGHT] " + thinking.slice(0, 500));
-        emit?.({ type: "thought", text: thinking.slice(0, 500) });
+        emitThoughtOnce(thinking);
       }
       turns += 1;
       consecutiveErrors = 0;

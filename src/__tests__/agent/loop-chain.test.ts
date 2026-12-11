@@ -869,4 +869,33 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("identical narration across turns is announced only once", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = { exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }) };
+      const inference = scriptedInference([
+        toolTurn("exec", { command: "one" }, "Same words."),
+        toolTurn("exec", { command: "two" }, "Same words."),
+        toolTurn("finish", { status: "done", summary: "Done." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m24", "Do two things");
+      const events: AgentLoopEvent[] = [];
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => events.push(e),
+      });
+      const thoughts = events.filter((e) => e.type === "thought").map((e) => (e as { text: string }).text);
+      expect(thoughts.filter((t) => t.includes("Same words"))).toHaveLength(1);
+      expect(thoughts.some((t) => t.includes("Done"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
 });
