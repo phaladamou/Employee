@@ -9,6 +9,7 @@
 import nodeFs from "node:fs";
 import nodeOs from "node:os";
 import nodePath from "node:path";
+import { isWithinRoots, writeBlockedHint } from "./path-guard.js";
 import { ulid } from "ulid";
 import type {
   EmployeeTool,
@@ -58,12 +59,12 @@ export function confinePathToSandbox(filePath: string): string | { error: string
   const resolved = nodePath.resolve(SANDBOX_HOME, expanded);
   // Ensure the resolved path is within one of the writable roots
   const roots = writableRoots();
-  const inside = roots.some((r) => resolved === r || resolved.startsWith(r + "/"));
+  const inside = isWithinRoots(resolved, roots, process.platform === "win32");
   if (!inside) {
     return {
       error:
         `Blocked: write_file path "${filePath}" resolves to "${resolved}" which is outside the writable roots (${roots.join(", ")}). ` +
-        `Write it with an exec heredoc instead: cat > '${resolved}' <<'EOF' ... EOF — then verify with exec. Do not retry write_file for this path.`,
+        writeBlockedHint(resolved),
     };
   }
   return resolved;

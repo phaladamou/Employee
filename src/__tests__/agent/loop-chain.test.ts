@@ -779,4 +779,33 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("failure mirror shows when tools keep failing without a plan", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = { exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }) };
+      const inference = scriptedInference([
+        toolTurn("set_plan", { todos: [] }, "Bad plan one."),
+        toolTurn("set_plan", { todos: [] }, "Bad plan two."),
+        toolTurn("set_plan", { todos: [] }, "Bad plan three."),
+        toolTurn("set_plan", { todos: [] }, "Bad plan four."),
+        toolTurn("finish", { status: "stuck", summary: "Tools fail." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m21", "Do the thing");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("of your last") && i.includes("tools failed"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
 });

@@ -285,6 +285,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   const readCache = createReadCache();
   // Vision: the latest screenshot stays attached until a new one replaces it.
   let lastShot: string | undefined;
+  // Failure mirror: tools keep failing without any plan to show stalling.
+  const recentSuccess: boolean[] = [];
 
   while (running) {
     if (options.shouldCancel?.()) {
@@ -520,6 +522,17 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         } else if (normOut !== "") {
           recentOutputs.push(normOut);
           if (recentOutputs.length > 6) recentOutputs.shift();
+        }
+        recentSuccess.push(obs.success);
+        if (recentSuccess.length > 5) recentSuccess.shift();
+        const recentFails = recentSuccess.filter((ok) => !ok).length;
+        if (recentSuccess.length >= 4 && recentFails >= 4) {
+          feedback +=
+            "\nNote: " +
+            recentFails +
+            " of your last " +
+            recentSuccess.length +
+            " tools failed. Your method: stop retrying variants of the same failing approach \u2014 change approach or call finish(stuck) with the reason.";
         }
         const todos = formatTodos(session.todos);
         if (toolName === "screenshot" && obs.success) {
