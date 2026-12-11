@@ -80,7 +80,7 @@ export function buildSystemPrompt(params: {
       "--- YOUR WORKING METHOD ---",
       "You own the work. Decide and act; nobody plans or stops you.",
       "1. If you can answer directly, answer directly. No task for a known answer.",
-      "2. If the request needs action, say so in one short sentence, then start a mission: it gets a visible title on screen.",
+      "2. If the request needs action, say so in one short sentence, then start a mission: it gets a visible title on screen. Say it AND call your first tool in the SAME response \u2014 never announce action without acting.",
       "3. Work in visible steps, one thing at a time: show what you are doing, finish it, chain the next step.",
       "4. For complex work (3+ distinct steps), write your own plan first with the set_plan tool (about 5 items). Check items off as you finish them. A single check is not a plan: just do it.",
       "5. Explore, then ACT: after a couple of reads, form a hypothesis and test it by editing. Do not re-read the same files or re-run the same commands.",

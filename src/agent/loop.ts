@@ -200,7 +200,31 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       return;
     }
     const decisionThinking = decisionRes.message?.content || decisionRes.content || "";
-    const decisionCalls = decisionRes.toolCalls || [];
+    let decisionCalls = decisionRes.toolCalls || [];
+    if (decisionCalls.length === 0) {
+      // One silent second chance: models sometimes announce action but emit
+      // no tool call. The agent still owns the call — a second tool-less
+      // reply stands as the final conversational answer.
+      try {
+        const retry = await inference.chat(
+          [
+            ...replyMessages,
+            { role: "assistant", content: decisionThinking || "(empty reply)" },
+            {
+              role: "user",
+              content:
+                "[system] You replied without calling any tool. If this request needs action (do, check, find, verify), call the tools NOW. If it needs no action, just reply NO_ACTION.",
+            },
+          ],
+          { tools: toolsToInferenceFormat(tools) },
+        );
+        if ((retry.toolCalls || []).length > 0) {
+          decisionCalls = retry.toolCalls || [];
+        }
+      } catch {
+        // Retry failed: the original reply stands.
+      }
+    }
     if (decisionCalls.length === 0) {
       // Conversational reply: no plan, no tools, no mission events.
       const replyText = truncateText(decisionThinking || "", 4000) || "(no reply)";

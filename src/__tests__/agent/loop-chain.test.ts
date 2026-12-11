@@ -808,4 +808,65 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("retries once when the decision announces action without tools", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const tinyPng = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      );
+      const localStub = {
+        exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }),
+        screenshot: async () => tinyPng,
+      };
+      const inference = scriptedInference([
+        textTurn("I will capture the screen."),
+        toolTurn("screenshot", {}, "Looking."),
+        toolTurn("finish", { status: "done", summary: "Saw it." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m22", "Capture my screen");
+      const events: AgentLoopEvent[] = [];
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => events.push(e),
+      });
+      expect(events.some((e) => e.type === "mission-start")).toBe(true);
+      const obs = events.filter((e) => e.type === "observation") as Array<{ tool: string }>;
+      expect(obs.some((o) => o.tool === "screenshot")).toBe(true);
+      expect(events.some((e) => e.type === "mission-completed")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("second tool-less reply stands as the conversational answer", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = { exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }) };
+      const inference = scriptedInference([textTurn("Salut !"), textTurn("NO_ACTION")]);
+      inbox(db, "m23", "salut");
+      const events: AgentLoopEvent[] = [];
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => events.push(e),
+      });
+      expect(events.some((e) => e.type === "mission-start")).toBe(false);
+      const texts = events.filter((e) => e.type === "message").map((e) => (e as { text: string }).text);
+      expect(texts).toContain("Salut !");
+    } finally {
+      db.close();
+    }
+  });
 });
