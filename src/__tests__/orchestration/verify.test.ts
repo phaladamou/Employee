@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -30,6 +31,22 @@ describe("extractArtifactPaths", () => {
       "/tmp/q1.txt",
     ]);
   });
+
+  it("finds windows absolute paths", () => {
+    expect(extractArtifactPaths("Write C:\\Users\\Dell\\a.md please.")).toEqual(["C:\\Users\\Dell\\a.md"]);
+    expect(extractArtifactPaths("Check C:/data/b.txt!")).toEqual(["C:/data/b.txt"]);
+  });
+
+  it("resolves bare names after fichier/file against the workdir", () => {
+    expect(extractArtifactPaths("sauvegarde dans le fichier description-ecran")).toEqual([
+      path.resolve("description-ecran"),
+    ]);
+    expect(extractArtifactPaths("write the file notes/rapport.md")).toEqual([path.resolve("notes/rapport.md")]);
+  });
+
+  it("does not mistake profile for file", () => {
+    expect(extractArtifactPaths("Check the user profile for details")).toEqual([]);
+  });
 });
 
 describe("buildArtifactCheckCommand", () => {
@@ -38,6 +55,13 @@ describe("buildArtifactCheckCommand", () => {
     expect(cmd).toContain("'/tmp/a.txt'");
     expect(cmd).toContain('echo "OK /tmp/a.txt"');
     expect(cmd).toContain('echo "MISSING /tmp/a.txt"');
+  });
+
+  it("builds a powershell check on win32", () => {
+    const cmd = buildArtifactCheckCommand(["C:\\a\\b.txt"], "win32");
+    expect(cmd).toContain("powershell -NoProfile");
+    expect(cmd).toContain("Test-Path");
+    expect(cmd).toContain("MISSING C:\\a\\b.txt");
   });
 });
 
