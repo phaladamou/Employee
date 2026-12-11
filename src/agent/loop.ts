@@ -394,6 +394,12 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       const turn: AgentTurn = { id: ulid(), timestamp: new Date().toISOString(), state: db.getAgentState(), input: currentInput?.content, inputSource: currentInput?.source as any, thinking: thinking, toolCalls: [], tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, costCents: 0 };
 
       if (toolCalls.length > 0) {
+        if (options.shouldCancel?.()) {
+          // Cancelled mid-thinking: drop the decided tools, stop now.
+          log(config, "[CANCEL] Operator cancelled during thinking, dropping tools.");
+          await closeAsInterrupted();
+          break;
+        }
         if (!missionActive) {
           // Wakeup run doing real work: it becomes a mission.
           missionActive = true;
@@ -559,11 +565,11 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         }
         recentSuccess.push(obs.success);
         if (recentSuccess.length > 5) recentSuccess.shift();
-        if (substantialTalks >= 2 && !deliveryNoted) {
+        if (substantialTalks >= 1 && !deliveryNoted) {
           deliveryNoted = true;
           feedback +=
-            "\nNote: you have already delivered full summaries twice without calling finish. " +
-            "Your method: deliver once, then call finish \u2014 wrap this mission up.";
+            "\nNote: you already delivered a full answer above. " +
+            "Your method: if it was complete, call finish now \u2014 stop acting.";
         }
         const recentFails = recentSuccess.filter((ok) => !ok).length;
         if (recentSuccess.length >= 4 && recentFails >= 4) {

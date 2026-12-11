@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createDatabase } from "../../state/database.js";
 import { runAgentLoop } from "../../agent/loop.js";
@@ -70,6 +70,14 @@ function inbox(db: { insertInboxMessage: (m: Record<string, string>) => void }, 
 }
 
 describe("runAgentLoop chaining", () => {
+  afterEach(() => {
+    try {
+      fs.unlinkSync(path.join(process.cwd(), "last-screenshot.png"));
+    } catch {
+      // No stable screenshot left behind by this test.
+    }
+  });
+
   it("billing failures at decision time are guided, not dumped raw", async () => {
     const db = createDatabase(tempDbPath());
     try {
@@ -899,7 +907,7 @@ describe("runAgentLoop chaining", () => {
     }
   });
 
-  it("delivery mirror shows after two full summaries without finish", async () => {
+  it("delivery mirror shows once a full answer was given without finish", async () => {
     const db = createDatabase(tempDbPath());
     try {
       const localStub = { exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }) };
@@ -925,7 +933,85 @@ describe("runAgentLoop chaining", () => {
         onEvent: () => {},
       });
       const inputs = db.getRecentTurns(10).map((t) => t.input || "");
-      expect(inputs.some((i) => i.includes("delivered full summaries twice"))).toBe(true);
+      expect(inputs.some((i) => i.includes("already delivered a full answer"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("cancel during thinking drops the decided tools immediately", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = { exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }) };
+      let chats = 0;
+      let cancelled = false;
+      const script = [
+        toolTurn("exec", { command: "one" }, "Acting."),
+        toolTurn("exec", { command: "two" }, "Acting."),
+        toolTurn("finish", { status: "done", summary: "Done." }, "Done."),
+      ];
+      const inference: InferenceClient = {
+        chat: (async () => {
+          chats += 1;
+          if (chats === 2) cancelled = true;
+          return (script.shift() ?? textTurn("done")) as never;
+        }) as never,
+        setLowComputeMode: () => {},
+        getDefaultModel: () => "fake",
+      };
+      inbox(db, "m26", "Do two things");
+      const events: AgentLoopEvent[] = [];
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => events.push(e),
+        shouldCancel: () => cancelled,
+      });
+      const obs = events.filter((ev) => ev.type === "observation");
+      expect(obs).toHaveLength(1);
+      expect(events.some((ev) => ev.type === "mission-interrupted")).toBe(true);
+      expect(events.some((ev) => ev.type === "mission-completed")).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("screenshot tool also refreshes the stable display path", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const tinyPng = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      );
+      const localStub = {
+        exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }),
+        screenshot: async () => tinyPng,
+      };
+      const inference = scriptedInference([
+        toolTurn("screenshot", {}, "Looking."),
+        toolTurn("finish", { status: "done", summary: "Saw it." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m27", "Look at the screen");
+      const events: AgentLoopEvent[] = [];
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => events.push(e),
+      });
+      const stable = path.join(process.cwd(), "last-screenshot.png");
+      expect(fs.existsSync(stable)).toBe(true);
+      expect(fs.readFileSync(stable)).toEqual(tinyPng);
+      const obs = events.filter((e) => e.type === "observation") as Array<{ output: string }>;
+      expect(obs.some((o) => o.output.includes("last-screenshot.png"))).toBe(true);
     } finally {
       db.close();
     }
