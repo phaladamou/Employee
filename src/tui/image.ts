@@ -95,9 +95,10 @@ function blend(c: number, a: number): number {
 }
 
 /**
- * Pixels to half-block art: one character column per pixel column, two
- * image rows per text row (top pixel = foreground, bottom = background),
- * which keeps square pixels square on 1:2 terminal cells.
+ * Pixels to half-block art: two image rows per text row (top pixel =
+ * foreground, bottom = background), which keeps square pixels square on
+ * 1:2 terminal cells. Every source pixel is averaged into its half-cell,
+ * so downscaled screenshots stay smooth instead of turning to noise.
  */
 export function renderAnsiArt(px: PixelData, maxCols: number, maxRows: number): string[] {
   const cols = Math.max(1, Math.min(maxCols, px.width));
@@ -105,21 +106,38 @@ export function renderAnsiArt(px: PixelData, maxCols: number, maxRows: number): 
   const scale = Math.min(1, cols / px.width, maxRows / rowsWanted);
   const w = Math.max(1, Math.floor(px.width * scale));
   const h = Math.max(1, Math.floor(rowsWanted * scale));
-  const lines: string[] = [];
+  const sw = px.width;
+  const sh = px.height;
   const d = px.data;
+  // Half-cell bins: [cell][top|bottom] -> summed r,g,b + pixel count.
+  const sum = new Float64Array(w * h * 2 * 4);
+  for (let sy = 0; sy < sh; sy++) {
+    const ry = (sy * h) / sh;
+    const cy = Math.min(h - 1, Math.floor(ry));
+    const half = ry - cy < 0.5 ? 0 : 1;
+    for (let sx = 0; sx < sw; sx++) {
+      const cx = Math.min(w - 1, Math.floor((sx * w) / sw));
+      const o = (cy * w + cx) * 2 * 4 + half * 4;
+      const i = (sy * sw + sx) * 4;
+      sum[o] += blend(d[i], d[i + 3]);
+      sum[o + 1] += blend(d[i + 1], d[i + 3]);
+      sum[o + 2] += blend(d[i + 2], d[i + 3]);
+      sum[o + 3] += 1;
+    }
+  }
+  const avg = (cell: number, half: number, ch: number): number => {
+    const o = cell * 2 * 4 + half * 4;
+    const n = sum[o + 3];
+    return n > 0 ? Math.round(sum[o + ch] / n) : 0;
+  };
+  const lines: string[] = [];
   for (let y = 0; y < h; y++) {
     let line = "";
     for (let x = 0; x < w; x++) {
-      const sx = Math.min(px.width - 1, Math.floor(((x + 0.5) * px.width) / w));
-      const ty = Math.min(px.height - 1, Math.floor(((y * 2 + 0.5) * px.height) / (h * 2)));
-      const by = Math.min(px.height - 1, Math.floor(((y * 2 + 1.5) * px.height) / (h * 2)));
-      const t = (ty * px.width + sx) * 4;
-      const b = (by * px.width + sx) * 4;
-      line += chalk.bgRgb(blend(d[b], d[b + 3]), blend(d[b + 1], d[b + 3]), blend(d[b + 2], d[b + 3])).rgb(
-        blend(d[t], d[t + 3]),
-        blend(d[t + 1], d[t + 3]),
-        blend(d[t + 2], d[t + 3]),
-      )("▀");
+      const cell = y * w + x;
+      line += chalk
+        .bgRgb(avg(cell, 1, 0), avg(cell, 1, 1), avg(cell, 1, 2))
+        .rgb(avg(cell, 0, 0), avg(cell, 0, 1), avg(cell, 0, 2))("▀");
     }
     lines.push(line);
   }
@@ -134,7 +152,7 @@ export interface ImageRenderOptions {
 /** Render width from the live terminal (not React state: no stale closure). */
 export function defaultImageWidth(): number {
   const stdoutCols = typeof process.stdout.columns === "number" ? process.stdout.columns : 80;
-  return Math.min(72, Math.max(24, (stdoutCols || 80) - 8));
+  return Math.min(120, Math.max(24, (stdoutCols || 80) - 8));
 }
 
 /** One image ref to art lines plus a caption — or a one-line fallback. */
@@ -146,7 +164,7 @@ export async function renderImageBlock(
   const label = alt !== "" ? alt : path.basename(src).split("?")[0];
   try {
     const px = await loadPixels(src);
-    const art = renderAnsiArt(px, opts.maxCols ?? defaultImageWidth(), opts.maxRows ?? 30);
+    const art = renderAnsiArt(px, opts.maxCols ?? defaultImageWidth(), opts.maxRows ?? 60);
     return [...art, chalk.dim(`🖼 ${label} (${px.width}×${px.height})`)];
   } catch (err: unknown) {
     const reason = err instanceof Error ? err.message : String(err);

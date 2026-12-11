@@ -1,11 +1,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import chalk from "chalk";
 import { describe, expect, it } from "vitest";
 import { PNG } from "pngjs";
 import jpeg from "jpeg-js";
 
 import {
+  defaultImageWidth,
   parseImageRefs,
   renderImageBlock,
   resolveMessageImages,
@@ -108,6 +110,38 @@ describe("tui images", () => {
     for (const line of lines.slice(0, -1)) {
       expect(stripAnsi(line).length).toBeLessThanOrEqual(64);
     }
+  });
+
+  it("averages source pixels instead of point-sampling", async () => {
+    const file = tmpFile("checker.png");
+    writePng(file, 4, 2, (x) => (x % 2 === 0 ? [0, 0, 0] : [255, 255, 255]));
+    const prev = chalk.level;
+    chalk.level = 3;
+    try {
+      const lines = await renderImageBlock("c", file, { maxCols: 2, maxRows: 8 });
+      expect(stripAnsi(lines[0])).toHaveLength(2);
+      // Black + white averaged: mid gray, not noise.
+      expect(lines[0]).toContain("38;2;128;128;128");
+    } finally {
+      chalk.level = prev;
+    }
+  });
+
+  it("uses wide terminals up to 120 columns", () => {
+    const prev = process.stdout.columns;
+    (process.stdout as { columns?: number }).columns = 200;
+    try {
+      expect(defaultImageWidth()).toBe(120);
+    } finally {
+      (process.stdout as { columns?: number }).columns = prev;
+    }
+  });
+
+  it("allows tall renders by default", async () => {
+    const file = tmpFile("tall.png");
+    writePng(file, 100, 400, () => [10, 20, 30]);
+    const lines = await renderImageBlock("t", file);
+    expect(lines.length).toBe(61);
   });
 
   it("replaces block-level image lines and leaves the rest untouched", async () => {
