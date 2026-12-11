@@ -898,4 +898,36 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("delivery mirror shows after two full summaries without finish", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = { exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }) };
+      const long1 = "Summary one. " + "x".repeat(250);
+      const long2 = "Summary two. " + "y".repeat(250);
+      const inference = scriptedInference([
+        toolTurn("exec", { command: "one" }, "Acting."),
+        textTurn(long1),
+        toolTurn("exec", { command: "two" }, "Acting."),
+        textTurn(long2),
+        toolTurn("exec", { command: "three" }, "Acting."),
+        toolTurn("finish", { status: "done", summary: "Done." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m25", "Do things");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("delivered full summaries twice"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
 });

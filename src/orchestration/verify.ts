@@ -34,7 +34,7 @@ export function extractArtifactPaths(mission: string): string[] {
   // Bare or relative names after "fichier"/"file"/"dans"/"crée" (singular or
   // plural). Only file-ish tokens (dash, dot, slash) or quoted names count —
   // plain words like "par" in "fichiers par type" are not deliverables.
-  const kw = /(?:\bfichiers?\s+|\bfiles?\s+|\bdossier\s+|\bdirectory\s+|\bfolder\s+|\br[ée]pertoire\s+|\bdans\s+(?:le\s+|la\s+|les\s+|l[’']\s*)?|\bcr[ée]es?\s+(?:dans\s+)?)(?:"([^"]+)"|'([^']+)'|«([^»]+)»|([\w]*(?:[.\-_/][\w.\-/]*)+))/gi;
+  const kw = /(?:\bfichiers?\s+|\bfiles?\s+|\bdossier\s+|\bdirectory\s+|\bfolder\s+|\br[ée]pertoire\s+|\bdans\s+(?:le\s+|la\s+|les\s+|l[’']\s*)?|\bcr[ée]es?\s+(?:dans\s+)?|(?:^|[^\w])écris\s+|\bwrite\s+|\bsave\s+|\bsauvegarde\s+|\bcreates?\s+)(?:"([^"]+)"|'([^']+)'|«([^»]+)»|([\w]*(?:[.\-_/][\w.\-/]*)+))/gi;
   let k: RegExpExecArray | null;
   while ((k = kw.exec(mission)) !== null) {
     const name = k[1] ?? k[2] ?? k[3] ?? k[4];

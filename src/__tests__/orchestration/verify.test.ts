@@ -48,6 +48,16 @@ describe("extractArtifactPaths", () => {
     expect(extractArtifactPaths("Check the user profile for details")).toEqual([]);
   });
 
+  it("finds names after write verbs", () => {
+    expect(extractArtifactPaths("puis écris ecran-analyse.md avec le reste")).toEqual([
+      path.resolve("ecran-analyse.md"),
+    ]);
+    expect(extractArtifactPaths("write rapport-final.md now")).toEqual([path.resolve("rapport-final.md")]);
+    expect(extractArtifactPaths("create serpent-jeu today")).toEqual([path.resolve("serpent-jeu")]);
+    expect(extractArtifactPaths("écris moi un poème")).toEqual([]);
+    expect(extractArtifactPaths("write a short summary")).toEqual([]);
+  });
+
   it("finds names after dans and cree", () => {
     expect(extractArtifactPaths("Crée dans serpent-jeu un jeu")).toEqual([path.resolve("serpent-jeu")]);
     expect(extractArtifactPaths("range dans le dossier archive-2024")).toEqual([path.resolve("archive-2024")]);

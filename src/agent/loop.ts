@@ -311,6 +311,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let lastShot: string | undefined;
   // Failure mirror: tools keep failing without any plan to show stalling.
   const recentSuccess: boolean[] = [];
+  // Delivery mirror: full summaries given but the mission never ends.
+  let substantialTalks = 0;
+  let deliveryNoted = false;
   // Narration echo cut: an identical announcement is shown once (the full
   // thinking is still saved in the turn).
   let lastThoughtFirst = "";
@@ -556,6 +559,12 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         }
         recentSuccess.push(obs.success);
         if (recentSuccess.length > 5) recentSuccess.shift();
+        if (substantialTalks >= 2 && !deliveryNoted) {
+          deliveryNoted = true;
+          feedback +=
+            "\nNote: you have already delivered full summaries twice without calling finish. " +
+            "Your method: deliver once, then call finish \u2014 wrap this mission up.";
+        }
         const recentFails = recentSuccess.filter((ok) => !ok).length;
         if (recentSuccess.length >= 4 && recentFails >= 4) {
           feedback +=
@@ -588,6 +597,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         // The agent is talking, not acting: show it and continue. No imposed close.
         if ((thinking || "").trim() !== "") {
           emit?.({ type: "message", text: truncateText(thinking, 4000) });
+          if (thinking.trim().length > 200) substantialTalks += 1;
         }
         if (!missionActive) {
           // Plain wakeup with nothing to do: answer once, then sleep.
