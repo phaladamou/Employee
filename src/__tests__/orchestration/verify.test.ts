@@ -48,6 +48,12 @@ describe("extractArtifactPaths", () => {
     expect(extractArtifactPaths("Check the user profile for details")).toEqual([]);
   });
 
+  it("finds names after dans and cree", () => {
+    expect(extractArtifactPaths("Crée dans serpent-jeu un jeu")).toEqual([path.resolve("serpent-jeu")]);
+    expect(extractArtifactPaths("range dans le dossier archive-2024")).toEqual([path.resolve("archive-2024")]);
+    expect(extractArtifactPaths("crée un jeu amusant")).toEqual([]);
+  });
+
   it("ignores plain words after fichier, keeps file-ish and quoted names", () => {
     expect(extractArtifactPaths("regroupe les fichiers par type")).toEqual([]);
     expect(extractArtifactPaths("écris un fichier texte s'il te plaît")).toEqual([]);
