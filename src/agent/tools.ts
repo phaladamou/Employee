@@ -2953,10 +2953,26 @@ Model: ${ctx.inference.getDefaultModel()}
           const status = t?.status === "completed" || t?.status === "in_progress" ? t.status : "pending";
           return { content, status };
         });
-        sessionOf(ctx).todos = clean;
+        const session = sessionOf(ctx);
+        // Monotonic memory: finished work cannot be unchecked by a rewrite.
+        // (To redo something, add a NEW step — history is not editable.)
+        const prevDone = new Set(
+          session.todos.filter((t) => t.status === "completed").map((t) => t.content),
+        );
+        let kept = 0;
+        for (const t of clean) {
+          if (t.status !== "completed" && prevDone.has(t.content)) {
+            t.status = "completed";
+            kept += 1;
+          }
+        }
+        session.todos = clean;
         return (
           `Plan updated (${clean.length} steps):\n` +
-          clean.map((t, i) => `${i + 1}. [${t.status}] ${t.content}`).join("\n")
+          clean.map((t, i) => `${i + 1}. [${t.status}] ${t.content}`).join("\n") +
+          (kept > 0
+            ? `\nNote: ${kept} already-finished step(s) stayed checked — add a new step to redo something.`
+            : "")
         );
       },
     },

@@ -24,6 +24,27 @@ describe("agent-owned mission control tools", () => {
     expect(session.todos[1]).toEqual({ content: "Run test", status: "pending" });
   });
 
+  it("set_plan never unchecks finished work on rewrite", async () => {
+    const tools = createBuiltinTools("test");
+    const ctx = freshCtx();
+    await executeTool(
+      "set_plan",
+      { todos: [{ content: "Inventory", status: "completed" }, { content: "Move", status: "pending" }] },
+      tools,
+      ctx as never,
+    );
+    const res = await executeTool(
+      "set_plan",
+      { todos: [{ content: "Inventory", status: "pending" }, { content: "Move", status: "pending" }] },
+      tools,
+      ctx as never,
+    );
+    expect(res.error || "").toBe("");
+    expect(res.result).toContain("stayed checked");
+    const session = ctx.session as { todos: Array<{ content: string; status: string }> };
+    expect(session.todos[0]).toEqual({ content: "Inventory", status: "completed" });
+  });
+
   it("set_plan validates and normalizes", async () => {
     const tools = createBuiltinTools("test");
     const empty = await executeTool("set_plan", { todos: [] }, tools, freshCtx() as never);
