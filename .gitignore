@@ -17,3 +17,6 @@ dist
 # Legacy Conway/Automaton code (not used by Employee)
 _legacy/
 .verdict/
+
+# Agent mission files (created at runtime next to the checkout)
+workspace/

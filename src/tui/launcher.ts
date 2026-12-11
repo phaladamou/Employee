@@ -1,4 +1,7 @@
 /** One way to start the TUI, shared by employee-tui (new) and employee resume. */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import React from "react";
 import { render } from "ink";
 
@@ -36,7 +39,26 @@ export interface StartTuiOptions {
   resumed: boolean;
 }
 
+/** Where missions live: ./workspace under a persistent checkout, or the
+ *  launch directory for ephemeral installs (npx/global live in node_modules). */
+export function workspaceForRoot(root: string): string | null {
+  if (root.includes("node_modules")) return null;
+  return path.join(root, "workspace");
+}
+
+/** Move into the mission workspace (created if needed). One folder: the
+ *  program lives around it, missions land inside it, never in the code. */
+export function enterWorkspace(
+  root: string = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."),
+): string {
+  const target = workspaceForRoot(root) ?? process.cwd();
+  fs.mkdirSync(target, { recursive: true });
+  process.chdir(target);
+  return target;
+}
+
 export async function startTui(opts: StartTuiOptions): Promise<void> {
+  enterWorkspace();
   // The TUI owns the screen: silence every log line from the engine.
   StructuredLogger.setSink(() => {});
   const agentName = process.env.EMPLOYEE_NAME || "Employee";
