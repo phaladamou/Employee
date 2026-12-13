@@ -7,10 +7,14 @@ import { PNG } from "pngjs";
 import jpeg from "jpeg-js";
 
 import {
+  buildOpenCommand,
   defaultImageWidth,
+  defaultOpener,
+  openMessageImages,
   parseImageRefs,
   renderImageBlock,
   resolveMessageImages,
+  resolveLocalFile,
 } from "../../tui/image.js";
 
 function stripAnsi(s: string): string {
@@ -158,5 +162,55 @@ describe("tui images", () => {
 
     const plain = "just text";
     expect(await resolveMessageImages(plain)).toBe(plain);
+  });
+
+  it("builds the native viewer command per platform", () => {
+    expect(buildOpenCommand("C:\\a\\b.png", "win32")).toEqual({
+      cmd: "cmd",
+      args: ["/c", "start", "", '"C:\\a\\b.png"'],
+    });
+    expect(buildOpenCommand("/tmp/a.png", "darwin")).toEqual({ cmd: "open", args: ["/tmp/a.png"] });
+    expect(buildOpenCommand("/tmp/a.png", "linux")).toEqual({ cmd: "xdg-open", args: ["/tmp/a.png"] });
+  });
+
+  it("resolves local refs and skips remote URLs", () => {
+    expect(resolveLocalFile("http://e/x.png")).toBeNull();
+    expect(resolveLocalFile("rel.png")).toBe(path.resolve(process.cwd(), "rel.png"));
+  });
+
+  it("opens each unique local block image once, skips the rest, never throws", async () => {
+    const f1 = tmpFile("o1.png");
+    const f2 = tmpFile("o2.png");
+    writePng(f1, 2, 2, () => [1, 2, 3]);
+    writePng(f2, 2, 2, () => [1, 2, 3]);
+    const calls: Array<{ cmd: string; args: string[] }> = [];
+    await openMessageImages(
+      `![a](${f1})\n![b](${f2})\n![a2](${f1})\n![web](http://e/x.png)\nsee ![in](${f1}) here\n![ghost](/nope/missing.png)`,
+      { opener: (cmd, args) => calls.push({ cmd, args }), platform: "linux" },
+    );
+    expect(calls).toEqual([
+      { cmd: "xdg-open", args: [f1] },
+      { cmd: "xdg-open", args: [f2] },
+    ]);
+    await openMessageImages(`![a](${f1})`, {
+      opener: () => {
+        throw new Error("no viewer");
+      },
+    });
+    expect(true).toBe(true);
+  });
+
+  it("swallows a missing viewer instead of crashing", async () => {
+    defaultOpener("definitely-not-a-viewer-xyz", ["x.png"]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(true).toBe(true);
+  });
+
+  it("shows the file path in the caption", async () => {
+    const file = tmpFile("q.png");
+    writePng(file, 4, 2, () => [9, 9, 9]);
+    const lines = await renderImageBlock("q", file, { maxCols: 8, maxRows: 8 });
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain(file);
   });
 });

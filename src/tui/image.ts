@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import { PNG } from "pngjs";
 import jpeg from "jpeg-js";
 import chalk from "chalk";
@@ -165,7 +166,12 @@ export async function renderImageBlock(
   try {
     const px = await loadPixels(src);
     const art = renderAnsiArt(px, opts.maxCols ?? defaultImageWidth(), opts.maxRows ?? 60);
-    return [...art, chalk.dim(`🖼 ${label} (${px.width}×${px.height})`)];
+    const where = resolveLocalFile(src);
+    const caption =
+      where !== null
+        ? `🖼 ${label} (${px.width}×${px.height}) — ${where}`
+        : `🖼 ${label} (${px.width}×${px.height})`;
+    return [...art, chalk.dim(caption)];
   } catch (err: unknown) {
     const reason = err instanceof Error ? err.message : String(err);
     return [`[image ${label}: ${reason.slice(0, 120)}]`];
@@ -193,4 +199,81 @@ export async function resolveMessageImages(
     out.push(...(await renderImageBlock(m[1].trim(), m[2].trim(), opts)));
   }
   return out.join("\n");
+}
+
+/** Absolute local path for a ref, or null for remote URLs. */
+export function resolveLocalFile(src: string): string | null {
+  if (/^https?:\/\//i.test(src)) return null;
+  const expanded = src.startsWith("~") ? path.join(os.homedir(), src.slice(1)) : src;
+  return path.resolve(process.cwd(), expanded);
+}
+
+export interface OpenCommand {
+  cmd: string;
+  args: string[];
+}
+
+/** Native viewer command per OS — pure, so tests pin every platform. */
+export function buildOpenCommand(file: string, platform: NodeJS.Platform = process.platform): OpenCommand {
+  if (platform === "win32") return { cmd: "cmd", args: ["/c", "start", "", `"${file}"`] };
+  if (platform === "darwin") return { cmd: "open", args: [file] };
+  return { cmd: "xdg-open", args: [file] };
+}
+
+export type OpenerFn = (cmd: string, args: string[]) => void;
+
+/** Fire-and-forget native open: detached, silent, never throws. */
+export function defaultOpener(cmd: string, args: string[]): void {
+  try {
+    const child = spawn(cmd, args, { detached: true, stdio: "ignore" });
+    // Spawn failures (missing viewer) arrive async — swallow them too.
+    child.on("error", () => {});
+    child.unref();
+  } catch {
+    // Viewer unavailable — the terminal art stays the display.
+  }
+}
+
+/** Block-level image refs only — exactly what gets displayed as art. */
+export function collectBlockImageRefs(text: string): ImageRef[] {
+  if (!text.includes("![") || !text.includes("](")) return [];
+  const refs: ImageRef[] = [];
+  for (const line of text.split("\n")) {
+    const m = BLOCK_IMAGE_RE.exec(line.trim());
+    if (!m) continue;
+    refs.push({ alt: m[1].trim(), src: m[2].trim() });
+    if (refs.length >= 8) break;
+  }
+  return refs;
+}
+
+export interface OpenMessageImagesOptions {
+  opener?: OpenerFn;
+  platform?: NodeJS.Platform;
+}
+
+/**
+ * Open every displayed local image in the native viewer (one per unique
+ * file). Remote URLs and missing files are skipped; never throws — a
+ * failed open must not disturb the mission display.
+ */
+export async function openMessageImages(
+  text: string,
+  opts: OpenMessageImagesOptions = {},
+): Promise<void> {
+  const opener = opts.opener ?? defaultOpener;
+  const seen = new Set<string>();
+  for (const ref of collectBlockImageRefs(text)) {
+    try {
+      const file = resolveLocalFile(ref.src);
+      if (file === null || seen.has(file)) continue;
+      seen.add(file);
+      const stat = await fs.promises.stat(file);
+      if (!stat.isFile()) continue;
+      const { cmd, args } = buildOpenCommand(file, opts.platform);
+      opener(cmd, args);
+    } catch {
+      // Best-effort per file; keep opening the rest.
+    }
+  }
 }

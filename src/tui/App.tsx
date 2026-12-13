@@ -3,7 +3,7 @@ import { Box, Static, Text, useApp, useInput, useStdout } from "ink";
 import TextInput from "ink-text-input";
 
 import type { AgentLoopEvent, TodoItem } from "../agent/loop-events.js";
-import { resolveMessageImages } from "./image.js";
+import { openMessageImages, resolveMessageImages } from "./image.js";
 import { eventToLines, makeLine, type ChatLine } from "./lines.js";
 import { parseInlineMarkdown, parseTableBlock, splitPaths, tableWidths, truncateCell, type MdTable } from "./markdown.js";
 
@@ -426,6 +426,9 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
         streamingRef.current = "";
         setStreaming("");
         if (event.text.includes("![") && event.text.includes("](")) {
+          // Sharp original in the native viewer; the art below stays inline.
+          // Skipped under test runners — specs must not pop viewer windows.
+          if (process.env.VITEST === undefined) void openMessageImages(event.text);
           // Images resolve BEFORE append: history gains complete art, never
           // a placeholder that rewrites (no flash, no reorder).
           imageQueue.current = imageQueue.current
