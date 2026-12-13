@@ -24,6 +24,7 @@ describe("system prompt token diet", () => {
       } as never);
       expect(sys).toContain("callable functions");
       expect(sys).toContain("launch it directly by name");
+      expect(sys).toContain("Launch each app ONCE per mission");
       expect(sys).not.toContain("- exec (vm)");
       expect(sys.length).toBeLessThan(10000);
     } finally {
