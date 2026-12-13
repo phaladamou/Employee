@@ -23,6 +23,7 @@ describe("system prompt token diet", () => {
         isFirstRun: false,
       } as never);
       expect(sys).toContain("callable functions");
+      expect(sys).toContain("launch it directly by name");
       expect(sys).not.toContain("- exec (vm)");
       expect(sys.length).toBeLessThan(10000);
     } finally {
