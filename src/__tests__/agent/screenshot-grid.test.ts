@@ -129,6 +129,16 @@ describe("screenshot grid", () => {
     expect(res.result).toContain("TRUE pixels");
     const gridPath = /Screenshot saved: (\S+)/.exec(res.result)?.[1] as string;
     expect(readPngDimensions(fs.readFileSync(gridPath))).toEqual({ width: 800, height: 450 });
+    const grid = decodePng(fs.readFileSync(gridPath));
+    expect(pixelOf(grid, 25, 200)).toEqual([255, 0, 0]);
+    let white = 0;
+    for (let y = 0; y < 9; y++) {
+      for (let x = 25; x < 42; x++) {
+        const [r, gg, b] = pixelOf(grid, x, y);
+        if (r === 255 && gg === 255 && b === 255) white += 1;
+      }
+    }
+    expect(white).toBeGreaterThan(5);
     fs.unlinkSync(gridPath);
     fs.unlinkSync(path.join(process.cwd(), "last-screenshot.png"));
   });

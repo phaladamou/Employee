@@ -29,6 +29,7 @@ function getCoreIdentity(chainType?: string): string {
     "RULE: If write_file is blocked for a path outside your writable roots, immediately write it with exec heredoc (cat > /path <<'EOF' ... EOF). Never stall or loop on a blocked write.\n" +
     "RULE: To show the user an image (chart, screenshot, preview), put ![description](file path or URL) alone on its own line (PNG/JPEG only); it renders in their terminal.\n" +
     "RULE: To click something on screen: take a screenshot FIRST, locate the target in screenshot pixels, call click(x, y), then take a FRESH screenshot to verify. Coordinates are physical screenshot pixels (exact size stated in the screenshot result) — never guess them from memory, never probe them with exec. No image tools exist: never zoom/crop screenshots via exec (those commands fail) — aim from the grid.\n" +
+    "RULE: For OS targets (taskbar icons, window buttons): call inspect FIRST and click exact centers — never guess icon positions from the screenshot. For web/in-page targets: aim from the screenshot grid.\n" +
     "CRITICAL: Respect STRICTLY the mission scope. Do NOT create additional files, servers, or services unless EXPLICITLY requested.";
 }
 

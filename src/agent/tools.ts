@@ -220,6 +220,90 @@ export function buildClickCommand(
   return `xdotool mousemove ${x} ${y} click ${n}`;
 }
 
+/** Shell command listing on-screen UI elements with exact centers (Windows UI Automation). */
+export function buildInspectCommand(platform: NodeJS.Platform = process.platform): string {
+  if (platform !== "win32") {
+    const os = platform === "darwin" ? "macOS" : platform === "linux" ? "Linux" : "this platform";
+    throw new Error(`inspect lists on-screen UI elements via Windows UI Automation — not supported on ${os}. Aim from the screenshot grid instead.`);
+  }
+  const script = [
+    "Add-Type -AssemblyName UIAutomationClient",
+    "$out = New-Object System.Collections.Generic.List[string]",
+    "$remain = 0",
+    "$visits = 0",
+    "function Emit($el) {",
+    "  try {",
+    "    $c = $el.Current",
+    "    if ($c.IsOffscreen) { return }",
+    "    $r = $c.BoundingRectangle",
+    "    if ($r.Width -le 0 -or $r.Height -le 0) { return }",
+    "    $name = ($c.Name -replace '\\s+', ' ').Trim()",
+    "    if ($name -eq '') { return }",
+    "    if ($name.Length -gt 80) { $name = $name.Substring(0, 80) }",
+    "    $t = $c.ControlType.ProgrammaticName -replace '^ControlType\\.', ''",
+    "    $cx = [int]($r.X + $r.Width / 2)",
+    "    $cy = [int]($r.Y + $r.Height / 2)",
+    '    $script:out.Add("$name | $t | $cx,$cy | $([int]$r.Width)x$([int]$r.Height)")',
+    "  } catch {}",
+    "}",
+    "function Walk($el, $depth, $maxDepth) {",
+    "  if ($script:remain -le 0) { return }",
+    "  if ($depth -gt $maxDepth) { return }",
+    "  $script:visits++",
+    "  if ($script:visits -gt 4000) { $script:remain = 0; return }",
+    "  $before = $script:out.Count",
+    "  Emit $el",
+    "  if ($script:out.Count -gt $before) { $script:remain-- }",
+    "  if ($script:remain -le 0) { return }",
+    "  try {",
+    "    $kids = $el.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)",
+    "    foreach ($k in $kids) {",
+    "      Walk $k ($depth + 1) $maxDepth",
+    "      if ($script:remain -le 0) { break }",
+    "    }",
+    "  } catch {}",
+    "}",
+    "$tb = $null",
+    "try {",
+    "  $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, \"Shell_TrayWnd\")",
+    "  $tb = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)",
+    "} catch {}",
+    "if ($tb -ne $null) { $script:remain = 60; Walk $tb 0 8 }",
+    "$script:remain = 120 - $script:out.Count",
+    "if ($script:remain -gt 0) {",
+    "  try {",
+    "    $wins = [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)",
+    "    foreach ($w in $wins) {",
+    '      $cls = ""',
+    "      try { $cls = $w.Current.ClassName } catch {}",
+    '      if ($cls -eq "Shell_TrayWnd") { continue }',
+    "      Walk $w 0 5",
+    "      if ($script:remain -le 0) { break }",
+    "    }",
+    "  } catch {}",
+    "}",
+    "$script:out | Select-Object -Unique | Select-Object -First 120",
+  ].join("\n");
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  return `powershell -NoProfile -NonInteractive -EncodedCommand ${encoded}`;
+}
+
+/** Wrap raw inspect output for the agent — honest when empty or huge. */
+export function formatInspectResult(stdout: string): string {
+  const lines = stdout
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l !== "");
+  if (lines.length === 0) {
+    return "No named on-screen elements found (all windows minimized?). Take a screenshot and aim from the grid instead.";
+  }
+  const shown = lines.slice(0, 120).join("\n").slice(0, 8000);
+  return (
+    `On-screen elements (name | type | center-x,center-y | WxH) — click exact centers, no guessing (${lines.length} shown, taskbar first):\n` +
+    shown
+  );
+}
+
 export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
   return [
     // ── VM/Sandbox Tools ──
@@ -370,7 +454,7 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
             const full = decodePng(buf);
             const small = downscalePx(full);
             const labelScale = full.width / small.width;
-            const gridStep = Math.max(20, Math.round(100 / labelScale));
+            const gridStep = Math.max(12, Math.round(50 / labelScale));
             overlayGrid(small, gridStep, labelScale);
             const gridFile = nodePath.join(nodeOs.tmpdir(), `employee-shot-grid-${Date.now()}.png`);
             nodeFs.writeFileSync(gridFile, encodePng(small));
@@ -428,6 +512,31 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
           return `ERROR: click failed (${detail || "exit " + res.exitCode}).`;
         }
         return `Clicked (${parsed.x}, ${parsed.y}) with the ${parsed.button} button. Take a fresh screenshot to verify what changed before continuing.`;
+      },
+    },
+    {
+      name: "inspect",
+      description:
+        "List named on-screen UI elements (taskbar icons, window buttons) with exact centers. Call BEFORE clicking OS targets — click the centers, never guess. Windows-only.",
+      category: "vm",
+      riskLevel: "safe",
+      parameters: {
+        type: "object",
+        properties: {},
+      },
+      execute: async (_args, ctx) => {
+        let command: string;
+        try {
+          command = buildInspectCommand();
+        } catch (err) {
+          return `ERROR: ${err instanceof Error ? err.message : String(err)}`;
+        }
+        const res = await ctx.local.exec(command, 60_000);
+        if (res.exitCode !== 0) {
+          const detail = (res.stderr || res.stdout || "").trim().slice(0, 300);
+          return `ERROR: inspect failed (${detail || "exit " + res.exitCode}). Take a screenshot and aim from the grid instead.`;
+        }
+        return formatInspectResult(res.stdout || "");
       },
     },
     {
