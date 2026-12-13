@@ -141,6 +141,84 @@ function isForbiddenCommand(command: string, sandboxId: string): string | null {
 
 // ─── Built-in Tools ────────────────────────────────────────────
 
+export type ClickButton = "left" | "right" | "middle";
+
+/** Validate raw click args — accepts numbers or numeric strings, floors floats. */
+export function parseClickArgs(args: Record<string, unknown>): { x: number; y: number; button: ClickButton } {
+  const needNumber = (raw: unknown, name: string): number => {
+    if (typeof raw !== "number" && typeof raw !== "string") {
+      throw new Error(
+        `click needs numeric x and y coordinates in screenshot pixels (got ${name}=${String(raw).slice(0, 20)}). ` +
+          "Take a screenshot and read the target position from it.",
+      );
+    }
+    const n = Math.floor(Number(raw));
+    if (!Number.isFinite(n) || n < 0) {
+      throw new Error(
+        `click needs numeric x and y coordinates in screenshot pixels (got ${name}=${String(raw).slice(0, 20)}). ` +
+          "Take a screenshot and read the target position from it.",
+      );
+    }
+    return n;
+  };
+  const x = needNumber((args as any).x, "x");
+  const y = needNumber((args as any).y, "y");
+  const button = String((args as any).button ?? "left").toLowerCase();
+  if (button !== "left" && button !== "right" && button !== "middle") {
+    throw new Error(`unknown button "${button.slice(0, 20)}". Use left, right, or middle.`);
+  }
+  return { x, y, button: button as ClickButton };
+}
+
+const CLICK_DOWN_UP: Record<ClickButton, [number, number]> = {
+  left: [2, 4],
+  right: [8, 16],
+  middle: [32, 64],
+};
+
+/**
+ * Shell command that clicks at physical screen pixels — pure so tests pin
+ * every platform. Windows goes through base64-encoded PowerShell (no shell
+ * quoting pitfalls) and sets per-monitor DPI awareness so SetCursorPos uses
+ * physical pixels, exactly matching screenshot coordinates.
+ */
+export function buildClickCommand(
+  x: number,
+  y: number,
+  button: ClickButton,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (platform === "win32") {
+    const [down, up] = CLICK_DOWN_UP[button];
+    const script = [
+      'Add-Type @"',
+      "using System;",
+      "using System.Runtime.InteropServices;",
+      "public class EmployeeMouse {",
+      '  [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);',
+      '  [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);',
+      '  [DllImport("shcore.dll")] public static extern int SetProcessDpiAwareness(int value);',
+      "}",
+      '"@',
+      "try { [EmployeeMouse]::SetProcessDpiAwareness(2) | Out-Null } catch {}",
+      `[EmployeeMouse]::SetCursorPos(${x}, ${y}) | Out-Null`,
+      `[EmployeeMouse]::mouse_event(${down}, 0, 0, 0, [UIntPtr]::Zero)`,
+      "Start-Sleep -Milliseconds 30",
+      `[EmployeeMouse]::mouse_event(${up}, 0, 0, 0, [UIntPtr]::Zero)`,
+    ].join("\n");
+    const encoded = Buffer.from(script, "utf16le").toString("base64");
+    return `powershell -NoProfile -NonInteractive -EncodedCommand ${encoded}`;
+  }
+  if (platform === "darwin") {
+    if (button !== "left") {
+      throw new Error(`the "${button}" button is not supported on macOS via this tool — use button "left".`);
+    }
+    return `osascript -e 'tell application "System Events" to click at {${x}, ${y}}'`;
+  }
+  const n = button === "left" ? 1 : button === "middle" ? 2 : 3;
+  return `xdotool mousemove ${x} ${y} click ${n}`;
+}
+
 export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
   return [
     // ── VM/Sandbox Tools ──
@@ -288,6 +366,48 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
           const msg = err instanceof Error ? err.message : String(err);
           return `ERROR: cannot capture the screen (${msg.slice(0, 160)}). Headless machine or no capture tool?`;
         }
+      },
+    },
+    {
+      name: "click",
+      description:
+        "Click at screen coordinates (physical screenshot pixels). Take a screenshot FIRST to locate the target — never guess coordinates. Button: left (default), right, or middle.",
+      category: "vm",
+      riskLevel: "caution",
+      parameters: {
+        type: "object",
+        properties: {
+          x: { type: "number", description: "Horizontal pixel from the left of the screenshot" },
+          y: { type: "number", description: "Vertical pixel from the top of the screenshot" },
+          button: { type: "string", description: "Mouse button: left, right, or middle" },
+        },
+        required: ["x", "y"],
+      },
+      execute: async (args, ctx) => {
+        let parsed: { x: number; y: number; button: ClickButton };
+        try {
+          parsed = parseClickArgs(args as any);
+        } catch (err) {
+          return `ERROR: ${err instanceof Error ? err.message : String(err)}`;
+        }
+        let command: string;
+        try {
+          command = buildClickCommand(parsed.x, parsed.y, parsed.button);
+        } catch (err) {
+          return `ERROR: ${err instanceof Error ? err.message : String(err)}`;
+        }
+        const res = await ctx.local.exec(command, 30_000);
+        if (res.exitCode !== 0) {
+          const detail = (res.stderr || res.stdout || "").trim().slice(0, 300);
+          if (process.platform === "linux" && /not found|127/.test(detail + " " + res.exitCode)) {
+            return `ERROR: click failed — xdotool seems missing (${detail}). Install it: sudo apt install xdotool (Debian/Ubuntu), sudo dnf install xdotool (Fedora), or sudo pacman -S xdotool (Arch).`;
+          }
+          if (process.platform === "darwin") {
+            return `ERROR: click failed (${detail}). macOS may need an Accessibility grant: System Settings → Privacy & Security → Accessibility → allow your terminal.`;
+          }
+          return `ERROR: click failed (${detail || "exit " + res.exitCode}).`;
+        }
+        return `Clicked (${parsed.x}, ${parsed.y}) with the ${parsed.button} button. Take a fresh screenshot to verify what changed before continuing.`;
       },
     },
     {
