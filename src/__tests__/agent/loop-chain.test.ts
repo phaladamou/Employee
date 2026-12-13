@@ -1016,4 +1016,90 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("auto-closes the mission on the second substantial talk without finish", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = {
+        exec: async () => ({ stdout: "ok", stderr: "", exitCode: 0 }),
+      };
+      const first = "Voici la capture de ton \u00e9cran : " + "le bureau avec ses ic\u00f4nes, ".repeat(19) + "et la barre des t\u00e2ches.";
+      const second = "Pour r\u00e9sumer ce que tu vois : " + "la fen\u00eatre au centre, ".repeat(19) + "rien de plus.";
+      const script: unknown[] = [
+        toolTurn("exec", { command: "echo ok" }, "Starting."),
+        textTurn(first),
+        textTurn(second),
+      ];
+      let chats = 0;
+      let chatsAtCompletion = -1;
+      const inference = {
+        chat: (async () => {
+          chats += 1;
+          const next = script.shift();
+          if (next === undefined) throw new Error("extra LLM turn after auto-close");
+          return next;
+        }) as never,
+        setLowComputeMode: () => {},
+        getDefaultModel: () => "fake",
+      } as InferenceClient;
+      inbox(db, "m28", "Describe my screen");
+      const events: AgentLoopEvent[] = [];
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => {
+          events.push(e);
+          if (e.type === "mission-completed") chatsAtCompletion = chats;
+        },
+      });
+      expect(chatsAtCompletion).toBe(3);
+      expect(events.some((e) => e.type === "mission-completed")).toBe(true);
+      const messages = events
+        .filter((e) => e.type === "message")
+        .map((e) => (e as { text: string }).text);
+      expect(messages).toContain(first);
+      expect(messages).toContain(second);
+      expect(events.some((e) => e.type === "verify")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("does not auto-close after a single substantial talk", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = {
+        exec: async () => ({ stdout: "ok", stderr: "", exitCode: 0 }),
+      };
+      const delivery = "Voici le r\u00e9sultat complet : " + "tout est en place, ".repeat(29) + "mission accomplie.";
+      const inference = scriptedInference([
+        toolTurn("exec", { command: "echo ok" }, "Starting."),
+        textTurn(delivery),
+        toolTurn("finish", { status: "done", summary: "All done." }, "Wrapping up."),
+      ]);
+      inbox(db, "m29", "Do the thing");
+      const events: AgentLoopEvent[] = [];
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => events.push(e),
+      });
+      expect(events.some((e) => e.type === "mission-completed")).toBe(true);
+      const messages = events
+        .filter((e) => e.type === "message")
+        .map((e) => (e as { text: string }).text);
+      expect(messages).toContain(delivery);
+      expect(messages).toContain("All done.");
+    } finally {
+      db.close();
+    }
+  });
 });

@@ -600,10 +600,23 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           ...(lastShot !== undefined ? { images: [lastShot] } : {}),
         };
       } else {
-        // The agent is talking, not acting: show it and continue. No imposed close.
+        // The agent is talking, not acting: show it and continue.
         if ((thinking || "").trim() !== "") {
-          emit?.({ type: "message", text: truncateText(thinking, 4000) });
-          if (thinking.trim().length > 200) substantialTalks += 1;
+          const talkText = thinking.trim();
+          if (talkText.length > 200) {
+            substantialTalks += 1;
+            if (substantialTalks >= 2 && missionActive) {
+              // Delivered twice without finishing: the mission is over de facto.
+              // Close it with its own words — the user can continue in one click.
+              log(config, "[DELIVERED] Two full answers without finish, auto-closing as delivered.");
+              session.finish = { status: "done", summary: truncateText(talkText, 4000) };
+              await closeAsFinished();
+            } else {
+              emit?.({ type: "message", text: truncateText(thinking, 4000) });
+            }
+          } else {
+            emit?.({ type: "message", text: truncateText(thinking, 4000) });
+          }
         }
         if (!missionActive) {
           // Plain wakeup with nothing to do: answer once, then sleep.
