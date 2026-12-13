@@ -304,6 +304,91 @@ export function formatInspectResult(stdout: string): string {
   );
 }
 
+export interface ParsedKey {
+  /** Normalized spec the agent typed, e.g. "ctrl+l". */
+  spec: string;
+  modifiers: Array<"ctrl" | "alt" | "shift">;
+  /** Single [a-z0-9] char or a named key. */
+  base: string;
+}
+
+const NAMED_KEYS = new Set([
+  "enter", "escape", "esc", "tab", "space", "backspace", "delete",
+  "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
+  "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+]);
+
+/** Validate a key spec: modifiers (ctrl/alt/shift) + one [a-z0-9] or named key. */
+export function parseKeySpec(raw: unknown): ParsedKey {
+  const fail = (): never => {
+    throw new Error(
+      'key needs one base key with optional modifiers, e.g. "enter", "escape", "a", "ctrl+l", "alt+f4", "ctrl+shift+t". ' +
+        "Base is a letter, digit, or named key (enter, escape, tab, space, backspace, delete, arrows, home, end, pageup, pagedown, f1-f12).",
+    );
+  };
+  if (typeof raw !== "string") fail();
+  const parts = (raw as string).toLowerCase().split("+").map((x) => x.trim()).filter((x) => x !== "");
+  if (parts.length === 0 || parts.length > 4) fail();
+  const base = parts[parts.length - 1];
+  const mods = parts.slice(0, -1);
+  const modifiers: Array<"ctrl" | "alt" | "shift"> = [];
+  for (const m of mods) {
+    if (m !== "ctrl" && m !== "alt" && m !== "shift") fail();
+    if (modifiers.includes(m as "ctrl")) fail();
+    modifiers.push(m as "ctrl");
+  }
+  if (!/^[a-z0-9]$/.test(base) && !NAMED_KEYS.has(base)) fail();
+  return { spec: [...modifiers, base].join("+"), modifiers, base };
+}
+
+/** Shell command pressing a key/hotkey in the focused window — pure per platform. */
+export function buildKeyCommand(
+  parsed: ParsedKey,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (platform === "win32") {
+    const special: Record<string, string> = {
+      enter: "{ENTER}", escape: "{ESC}", esc: "{ESC}", tab: "{TAB}", space: " ",
+      backspace: "{BACKSPACE}", delete: "{DELETE}", up: "{UP}", down: "{DOWN}",
+      left: "{LEFT}", right: "{RIGHT}", home: "{HOME}", end: "{END}",
+      pageup: "{PGUP}", pagedown: "{PGDN}",
+      f1: "{F1}", f2: "{F2}", f3: "{F3}", f4: "{F4}", f5: "{F5}", f6: "{F6}",
+      f7: "{F7}", f8: "{F8}", f9: "{F9}", f10: "{F10}", f11: "{F11}", f12: "{F12}",
+    };
+    const modMark = { ctrl: "^", alt: "%", shift: "+" };
+    const base = special[parsed.base] ?? parsed.base;
+    const combo = parsed.modifiers.map((m) => modMark[m]).join("") + base;
+    const script = [
+      "Add-Type -AssemblyName System.Windows.Forms",
+      `[System.Windows.Forms.SendKeys]::SendWait('${combo}')`,
+    ].join("\n");
+    const encoded = Buffer.from(script, "utf16le").toString("base64");
+    return `powershell -NoProfile -NonInteractive -EncodedCommand ${encoded}`;
+  }
+  if (platform === "darwin") {
+    const keyCodes: Record<string, number> = {
+      enter: 36, escape: 53, esc: 53, tab: 48, space: 49, backspace: 51, delete: 117,
+      left: 123, right: 124, down: 125, up: 126, home: 115, end: 119,
+      pageup: 116, pagedown: 121,
+      f1: 122, f2: 120, f3: 99, f4: 118, f5: 96, f6: 97, f7: 98, f8: 100,
+      f9: 101, f10: 109, f11: 103, f12: 111,
+    };
+    const modName = { ctrl: "control", alt: "option", shift: "shift" };
+    const using = parsed.modifiers.length > 0 ? ` using {${parsed.modifiers.map((m) => modName[m] + " down").join(", ")}}` : "";
+    const code = keyCodes[parsed.base];
+    const action = code !== undefined ? `key code ${code}${using}` : `keystroke "${parsed.base}"${using}`;
+    return `osascript -e 'tell application "System Events" to ${action}'`;
+  }
+  const names: Record<string, string> = {
+    enter: "Return", escape: "Escape", esc: "Escape", tab: "Tab", space: "space",
+    backspace: "BackSpace", delete: "Delete", up: "Up", down: "Down", left: "Left",
+    right: "Right", home: "Home", end: "End", pageup: "Page_Up", pagedown: "Page_Down",
+    f1: "F1", f2: "F2", f3: "F3", f4: "F4", f5: "F5", f6: "F6",
+    f7: "F7", f8: "F8", f9: "F9", f10: "F10", f11: "F11", f12: "F12",
+  };
+  return `xdotool key ${[...parsed.modifiers, names[parsed.base] ?? parsed.base].join("+")}`;
+}
+
 export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
   return [
     // ── VM/Sandbox Tools ──
@@ -537,6 +622,40 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
           return `ERROR: inspect failed (${detail || "exit " + res.exitCode}). Take a screenshot and aim from the grid instead.`;
         }
         return formatInspectResult(res.stdout || "");
+      },
+    },
+    {
+      name: "key",
+      description:
+        "Press a keyboard key or hotkey in the FOCUSED window: enter, escape, tab, arrows, f1-f12, or combos like ctrl+l, alt+f4, ctrl+shift+t. No screenshot needed — the deterministic way to drive apps (focus bars, submit, dismiss).",
+      category: "vm",
+      riskLevel: "caution",
+      parameters: {
+        type: "object",
+        properties: {
+          key: { type: "string", description: 'Key spec, e.g. "enter", "escape", "ctrl+l", "ctrl+shift+t"' },
+        },
+        required: ["key"],
+      },
+      execute: async (args, ctx) => {
+        let parsed: ParsedKey;
+        try {
+          parsed = parseKeySpec((args as any).key);
+        } catch (err) {
+          return `ERROR: ${err instanceof Error ? err.message : String(err)}`;
+        }
+        const res = await ctx.local.exec(buildKeyCommand(parsed), 30_000);
+        if (res.exitCode !== 0) {
+          const detail = (res.stderr || res.stdout || "").trim().slice(0, 300);
+          if (process.platform === "linux" && /not found|127/.test(detail + " " + res.exitCode)) {
+            return `ERROR: key failed — xdotool seems missing (${detail}). Install it: sudo apt install xdotool (Debian/Ubuntu), sudo dnf install xdotool (Fedora), or sudo pacman -S xdotool (Arch).`;
+          }
+          if (process.platform === "darwin") {
+            return `ERROR: key failed (${detail}). macOS may need an Accessibility grant: System Settings → Privacy & Security → Accessibility → allow your terminal.`;
+          }
+          return `ERROR: key failed (${detail || "exit " + res.exitCode}).`;
+        }
+        return `Pressed ${parsed.spec} in the focused window.`;
       },
     },
     {
