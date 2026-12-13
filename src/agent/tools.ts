@@ -378,9 +378,9 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
               small.width === full.width
                 ? `${dims.width}×${dims.height} pixels`
                 : `${dims.width}×${dims.height} pixels (attached copy ${small.width}×${small.height}, labels show TRUE pixels)`;
-            return `Screenshot saved: ${gridFile} (${sizeNote} — click coordinates use this exact grid. Red lines + white numbers are a coordinate overlay, NOT screen content: read the target position from the nearest labels. Attached to your NEXT view only — study it now; capture again if you need to see the screen later). To SHOW it to the user, embed ![screenshot](last-screenshot.png) — never invent paths, never show the grid file.`;
+            return `Screenshot saved: ${gridFile} (${sizeNote} — click coordinates use this exact grid. Red lines + white numbers are a coordinate overlay, NOT screen content: read the target position from the nearest labels. The FULL view is attached to your NEXT view only — study it now and ACT on what you see (click/finish). Later turns keep only a small thumbnail (too small to aim — capture again only if the screen changed). To SHOW it to the user, embed ![screenshot](last-screenshot.png) — never invent paths, never show the grid file.`;
           } catch {
-            return `Screenshot saved: ${file} (attached to your NEXT view only — study it now; capture again if you need to see the screen later). To SHOW it to the user, embed ![screenshot](last-screenshot.png) — never invent paths.`;
+            return `Screenshot saved: ${file} (FULL view attached to your NEXT view only — study it now and act on what you see; later turns keep only a small thumbnail — capture again only if the screen changed). To SHOW it to the user, embed ![screenshot](last-screenshot.png) — never invent paths.`;
           }
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);

@@ -21,7 +21,7 @@ import { filterRelevantMemories } from "../memory/memory-filter.js";
 import { verifyArtifacts } from "../orchestration/verify.js";
 import { generateFollowUps } from "../orchestration/suggestions.js";
 import type { AgentLoopEventHandler } from "./loop-events.js";
-import { imageDataUrl, visionModel } from "./vision.js";
+import { imageDataUrl, thumbDataUrl, visionModel } from "./vision.js";
 
 const logger = createLogger("loop");
 
@@ -307,15 +307,26 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let noProgressTurns = 0;
   // Read cache: unchanged files are served from memory, never re-read.
   const readCache = createReadCache();
-  // Vision: a fresh screenshot is attached to the NEXT view only, then
-  // consumed — re-sending megabytes every turn is how credits evaporate.
+  // Vision: a fresh screenshot is attached in FULL to the NEXT view only,
+  // then consumed — re-sending megabytes every turn is how credits evaporate.
+  // A tiny thumbnail stays attached afterwards so the agent keeps recognizing
+  // the screen state instead of re-capturing out of doubt.
   let lastShot: string | undefined;
+  let lastThumb: string | undefined;
   let shotPending = false;
+  let pendingHasFull = false;
   let failedHadShot = false;
-  const takeShot = (): { images: string[] } | Record<string, never> => {
-    if (!shotPending || lastShot === undefined) return {};
-    shotPending = false;
-    return { images: [lastShot] };
+  let shotCount = 0;
+  let shotChurnNoted = false;
+  const takeImages = (): { images: string[] } | Record<string, never> => {
+    if (shotPending && lastShot !== undefined) {
+      shotPending = false;
+      pendingHasFull = true;
+      return { images: [lastShot] };
+    }
+    pendingHasFull = false;
+    if (lastThumb !== undefined) return { images: [lastThumb] };
+    return {};
   };
   // Failure mirror: tools keep failing without any plan to show stalling.
   const recentSuccess: boolean[] = [];
@@ -378,7 +389,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       let messages = buildContextMessages(systemPrompt, recentTurns(), pendingInput);
       if (memoryBlock) messages.splice(1, 0, { role: "system", content: memoryBlock });
       const currentInput = pendingInput;
-      failedHadShot = (currentInput?.images?.length ?? 0) > 0;
+      failedHadShot = pendingHasFull;
       pendingInput = undefined;
       log(config, "[TURN] " + currentInput?.source + ": " + (currentInput?.content || "").slice(0, 200));
 
@@ -597,10 +608,21 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           if (dataUrl !== undefined) {
             if (lastShot !== undefined) {
               feedback +=
-                "\n[Vision: this new capture is attached to your NEXT view only \u2014 the previous one is gone. Study it now.]";
+                "\n[Vision: new full capture attached to your NEXT view only \u2014 the old one is now a small thumbnail reference. Study the full view now.]";
             }
             lastShot = dataUrl;
+            lastThumb = shotPath !== undefined ? thumbDataUrl(shotPath) : undefined;
             shotPending = true;
+            shotCount += 1;
+            if (shotCount >= 6 && !shotChurnNoted) {
+              shotChurnNoted = true;
+              feedback +=
+                "\nNote: " +
+                shotCount +
+                " captures this mission and counting — each one costs a full vision turn. " +
+                "Your method: if the goal state is already visible, deliver and call finish; " +
+                "otherwise click from the grid you have, don't shoot the same screen again.";
+            }
           } else {
             feedback += "\n[Vision: the screenshot file could not be read back — describe it by path only.]";
           }
@@ -608,7 +630,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         pendingInput = {
           content: (todos !== "" ? todos + "\n" : "") + "Continue." + feedback,
           source: "system",
-          ...takeShot(),
+          ...takeImages(),
         };
       } else {
         // The agent is talking, not acting: show it and continue.
@@ -652,7 +674,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         pendingInput = {
           content: (todos !== "" ? todos + "\n" : "") + cont,
           source: "system",
-          ...takeShot(),
+          ...takeImages(),
         };
       }
 
@@ -683,7 +705,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         pendingInput = {
           content: "Last turn errored: " + msg.slice(0, 300) + ". Recover and continue.",
           source: "system",
-          ...takeShot(),
+          ...takeImages(),
         };
       }
     }

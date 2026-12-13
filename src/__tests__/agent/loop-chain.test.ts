@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDatabase } from "../../state/database.js";
 import { runAgentLoop } from "../../agent/loop.js";
 import { WorkingMemoryManager } from "../../memory/working.js";
+import { PNG } from "pngjs";
+import { readPngDimensions } from "../../agent/screenshot-grid.js";
 import type { AgentLoopEvent } from "../../agent/loop-events.js";
 import type { InferenceClient } from "../../types.js";
 
@@ -707,16 +709,20 @@ describe("runAgentLoop chaining", () => {
     }
   });
 
-  it("screenshot attaches exactly once, on the next turn", async () => {
+  it("screenshot attaches full once, thumbnail after", async () => {
     const db = createDatabase(tempDbPath());
     try {
-      const tinyPng = Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-        "base64",
-      );
+      const png = new PNG({ width: 400, height: 300 });
+      for (let i = 0; i < 400 * 300; i++) {
+        png.data[i * 4] = 10;
+        png.data[i * 4 + 1] = 20;
+        png.data[i * 4 + 2] = 30;
+        png.data[i * 4 + 3] = 255;
+      }
+      const shot = PNG.sync.write(png);
       const localStub = {
         exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }),
-        screenshot: async () => tinyPng,
+        screenshot: async () => shot,
       };
       const script = [
         toolTurn("screenshot", {}, "Looking."),
@@ -724,6 +730,7 @@ describe("runAgentLoop chaining", () => {
         textTurn("describing part two"),
         toolTurn("finish", { status: "done", summary: "Saw it." }, "Done."),
       ];
+      const dimsOf = (url: string) => readPngDimensions(Buffer.from(url.split(",")[1], "base64"));
       const seen: Array<{ messages: Array<{ images?: string[] }> }> = [];
       const inference: InferenceClient = {
         chat: (async (messages: never) => {
@@ -746,10 +753,10 @@ describe("runAgentLoop chaining", () => {
       expect(seen.length).toBeGreaterThanOrEqual(4);
       expect(seen[0].messages[seen[0].messages.length - 1].images).toBeUndefined();
       const first = seen[1].messages[seen[1].messages.length - 1];
-      expect(first.images?.[0]?.startsWith("data:image/png;base64,")).toBe(true);
+      expect(dimsOf(first.images?.[0] as string)).toEqual({ width: 400, height: 300 });
       for (const call of seen.slice(2, 4)) {
         const last = call.messages[call.messages.length - 1];
-        expect(last.images).toBeUndefined();
+        expect(dimsOf(last.images?.[0] as string)).toEqual({ width: 200, height: 150 });
       }
     } finally {
       db.close();
@@ -784,7 +791,7 @@ describe("runAgentLoop chaining", () => {
         onEvent: () => {},
       });
       const inputs = db.getRecentTurns(10).map((t) => t.input || "");
-      expect(inputs.some((i) => i.includes("the previous one is gone"))).toBe(true);
+      expect(inputs.some((i) => i.includes("now a small thumbnail"))).toBe(true);
     } finally {
       db.close();
     }
@@ -1177,6 +1184,44 @@ describe("runAgentLoop chaining", () => {
       const retried = seen[2].messages[seen[2].messages.length - 1];
       expect(failed.images?.[0]?.startsWith("data:image/png;base64,")).toBe(true);
       expect(retried.images?.[0]?.startsWith("data:image/png;base64,")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("screenshot churn mirror fires past five captures", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const tinyPng = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      );
+      const localStub = {
+        exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }),
+        screenshot: async () => tinyPng,
+      };
+      const inference = scriptedInference([
+        toolTurn("screenshot", {}, "One."),
+        toolTurn("screenshot", {}, "Two."),
+        toolTurn("screenshot", {}, "Three."),
+        toolTurn("screenshot", {}, "Four."),
+        toolTurn("screenshot", {}, "Five."),
+        toolTurn("screenshot", {}, "Six."),
+        toolTurn("finish", { status: "done", summary: "Saw it." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m32", "Look at the screen");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("captures this mission"))).toBe(true);
     } finally {
       db.close();
     }
