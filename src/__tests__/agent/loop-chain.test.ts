@@ -707,7 +707,7 @@ describe("runAgentLoop chaining", () => {
     }
   });
 
-  it("screenshot stays attached across talking turns until replaced", async () => {
+  it("screenshot attaches exactly once, on the next turn", async () => {
     const db = createDatabase(tempDbPath());
     try {
       const tinyPng = Buffer.from(
@@ -745,9 +745,11 @@ describe("runAgentLoop chaining", () => {
       });
       expect(seen.length).toBeGreaterThanOrEqual(4);
       expect(seen[0].messages[seen[0].messages.length - 1].images).toBeUndefined();
-      for (const call of seen.slice(1, 4)) {
+      const first = seen[1].messages[seen[1].messages.length - 1];
+      expect(first.images?.[0]?.startsWith("data:image/png;base64,")).toBe(true);
+      for (const call of seen.slice(2, 4)) {
         const last = call.messages[call.messages.length - 1];
-        expect(last.images?.[0]?.startsWith("data:image/png;base64,")).toBe(true);
+        expect(last.images).toBeUndefined();
       }
     } finally {
       db.close();
@@ -782,7 +784,7 @@ describe("runAgentLoop chaining", () => {
         onEvent: () => {},
       });
       const inputs = db.getRecentTurns(10).map((t) => t.input || "");
-      expect(inputs.some((i) => i.includes("already attached to your views"))).toBe(true);
+      expect(inputs.some((i) => i.includes("the previous one is gone"))).toBe(true);
     } finally {
       db.close();
     }
@@ -1127,6 +1129,54 @@ describe("runAgentLoop chaining", () => {
       const inputs = db.getRecentTurns(10).map((t) => t.input || "");
       expect(inputs.some((i) => i.includes("do not repeat it"))).toBe(true);
       expect(events.some((e) => e.type === "mission-completed")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("re-offers the screenshot once when its first send fails", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const tinyPng = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      );
+      const localStub = {
+        exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }),
+        screenshot: async () => tinyPng,
+      };
+      const script = [
+        toolTurn("screenshot", {}, "Looking."),
+        textTurn("recovered"),
+        toolTurn("finish", { status: "done", summary: "Saw it." }, "Done."),
+      ];
+      const seen: Array<{ messages: Array<{ images?: string[] }> }> = [];
+      let calls = 0;
+      const inference: InferenceClient = {
+        chat: (async (messages: never) => {
+          seen.push({ messages: messages as never });
+          calls += 1;
+          if (calls === 2) throw new Error("transport boom");
+          return (script.shift() ?? textTurn("done")) as never;
+        }) as never,
+        setLowComputeMode: () => {},
+        getDefaultModel: () => "fake",
+      };
+      inbox(db, "m31", "Look at the screen");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      expect(seen.length).toBeGreaterThanOrEqual(3);
+      const failed = seen[1].messages[seen[1].messages.length - 1];
+      const retried = seen[2].messages[seen[2].messages.length - 1];
+      expect(failed.images?.[0]?.startsWith("data:image/png;base64,")).toBe(true);
+      expect(retried.images?.[0]?.startsWith("data:image/png;base64,")).toBe(true);
     } finally {
       db.close();
     }

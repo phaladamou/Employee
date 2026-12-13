@@ -307,8 +307,16 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let noProgressTurns = 0;
   // Read cache: unchanged files are served from memory, never re-read.
   const readCache = createReadCache();
-  // Vision: the latest screenshot stays attached until a new one replaces it.
+  // Vision: a fresh screenshot is attached to the NEXT view only, then
+  // consumed — re-sending megabytes every turn is how credits evaporate.
   let lastShot: string | undefined;
+  let shotPending = false;
+  let failedHadShot = false;
+  const takeShot = (): { images: string[] } | Record<string, never> => {
+    if (!shotPending || lastShot === undefined) return {};
+    shotPending = false;
+    return { images: [lastShot] };
+  };
   // Failure mirror: tools keep failing without any plan to show stalling.
   const recentSuccess: boolean[] = [];
   // Delivery mirror: full summaries given but the mission never ends.
@@ -354,6 +362,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       break;
     }
     try {
+      failedHadShot = false;
       const systemPrompt = buildSystemPrompt({ identity, config, state: db.getAgentState(), db, tools, skills, isFirstRun: false });
       let memoryBlock: string | undefined;
       try {
@@ -369,6 +378,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       let messages = buildContextMessages(systemPrompt, recentTurns(), pendingInput);
       if (memoryBlock) messages.splice(1, 0, { role: "system", content: memoryBlock });
       const currentInput = pendingInput;
+      failedHadShot = (currentInput?.images?.length ?? 0) > 0;
       pendingInput = undefined;
       log(config, "[TURN] " + currentInput?.source + ": " + (currentInput?.content || "").slice(0, 200));
 
@@ -587,9 +597,10 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           if (dataUrl !== undefined) {
             if (lastShot !== undefined) {
               feedback +=
-                "\n[Vision: a screenshot was already attached to your views \u2014 only re-capture if the screen changed; otherwise describe and finish.]";
+                "\n[Vision: this new capture is attached to your NEXT view only \u2014 the previous one is gone. Study it now.]";
             }
             lastShot = dataUrl;
+            shotPending = true;
           } else {
             feedback += "\n[Vision: the screenshot file could not be read back — describe it by path only.]";
           }
@@ -597,7 +608,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         pendingInput = {
           content: (todos !== "" ? todos + "\n" : "") + "Continue." + feedback,
           source: "system",
-          ...(lastShot !== undefined ? { images: [lastShot] } : {}),
+          ...takeShot(),
         };
       } else {
         // The agent is talking, not acting: show it and continue.
@@ -641,7 +652,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         pendingInput = {
           content: (todos !== "" ? todos + "\n" : "") + cont,
           source: "system",
-          ...(lastShot !== undefined ? { images: [lastShot] } : {}),
+          ...takeShot(),
         };
       }
 
@@ -658,6 +669,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       const msg = err instanceof Error ? err.message : String(err);
       log(config, "[ERROR] Turn failed, entering recovery: " + msg.slice(0, 200));
       consecutiveErrors += 1;
+      // The failed view never arrived: if it carried the screenshot, offer it
+      // once more on retry instead of leaving the agent blind.
+      if (failedHadShot && lastShot !== undefined) shotPending = true;
       if (consecutiveErrors >= 5) {
         log(config, "[ERROR] Too many consecutive failures, stopping.");
         emit?.({ type: "error", message: "Too many consecutive failures, stopping." });
@@ -669,7 +683,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         pendingInput = {
           content: "Last turn errored: " + msg.slice(0, 300) + ". Recover and continue.",
           source: "system",
-          ...(lastShot !== undefined ? { images: [lastShot] } : {}),
+          ...takeShot(),
         };
       }
     }

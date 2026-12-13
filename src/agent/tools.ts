@@ -24,7 +24,7 @@ import type {
 } from "../types.js";
 import type { PolicyEngine } from "./policy-engine.js";
 import { sanitizeToolResult, sanitizeInput } from "./injection-defense.js";
-import { decodePng, encodePng, overlayGrid, readPngDimensions } from "./screenshot-grid.js";
+import { decodePng, downscalePx, encodePng, overlayGrid, readPngDimensions } from "./screenshot-grid.js";
 import { createLogger } from "../observability/logger.js";
 
 const logger = createLogger("tools");
@@ -341,7 +341,7 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
     {
       name: "screenshot",
       description:
-        "Capture the current screen to a PNG file. The image is attached to your next view automatically: LOOK at it before describing anything on screen. Your attached copy carries a red coordinate grid (every 100px) for click() aim — read positions from its labels, ignore it when describing. Fails honestly on headless machines.",
+        "Capture the current screen to a PNG file. The image is attached to your next view automatically: LOOK at it before describing anything on screen. Your attached copy carries a red coordinate grid for click() aim — read positions from its labels (true screen pixels), ignore it when describing. Fails honestly on headless machines.",
       category: "vm",
       riskLevel: "safe",
       parameters: {
@@ -367,13 +367,20 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
           try {
             const dims = readPngDimensions(buf);
             if (dims === null) throw new Error("not a PNG");
-            const px = decodePng(buf);
-            overlayGrid(px);
+            const full = decodePng(buf);
+            const small = downscalePx(full);
+            const labelScale = full.width / small.width;
+            const gridStep = Math.max(20, Math.round(100 / labelScale));
+            overlayGrid(small, gridStep, labelScale);
             const gridFile = nodePath.join(nodeOs.tmpdir(), `employee-shot-grid-${Date.now()}.png`);
-            nodeFs.writeFileSync(gridFile, encodePng(px));
-            return `Screenshot saved: ${gridFile} (${dims.width}×${dims.height} pixels — click coordinates use this exact grid. Red lines + white numbers every 100px are a coordinate overlay, NOT screen content: read the target position from the nearest labels. It stays attached to your views until you take a new one — do NOT capture again to see the same screen). To SHOW it to the user, embed ![screenshot](last-screenshot.png) — never invent paths, never show the grid file.`;
+            nodeFs.writeFileSync(gridFile, encodePng(small));
+            const sizeNote =
+              small.width === full.width
+                ? `${dims.width}×${dims.height} pixels`
+                : `${dims.width}×${dims.height} pixels (attached copy ${small.width}×${small.height}, labels show TRUE pixels)`;
+            return `Screenshot saved: ${gridFile} (${sizeNote} — click coordinates use this exact grid. Red lines + white numbers are a coordinate overlay, NOT screen content: read the target position from the nearest labels. Attached to your NEXT view only — study it now; capture again if you need to see the screen later). To SHOW it to the user, embed ![screenshot](last-screenshot.png) — never invent paths, never show the grid file.`;
           } catch {
-            return `Screenshot saved: ${file} (it stays attached to your views until you take a new one — do NOT capture again to see the same screen). To SHOW it to the user, embed ![screenshot](last-screenshot.png) — never invent paths.`;
+            return `Screenshot saved: ${file} (attached to your NEXT view only — study it now; capture again if you need to see the screen later). To SHOW it to the user, embed ![screenshot](last-screenshot.png) — never invent paths.`;
           }
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);

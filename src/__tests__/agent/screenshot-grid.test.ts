@@ -6,6 +6,7 @@ import { PNG } from "pngjs";
 
 import {
   decodePng,
+  downscalePx,
   encodePng,
   overlayGrid,
   readPngDimensions,
@@ -87,6 +88,47 @@ describe("screenshot grid", () => {
     const gridPath = /Screenshot saved: (\S+)/.exec(res.result)?.[1] as string;
     expect(fs.existsSync(gridPath)).toBe(true);
     expect(readPngDimensions(fs.readFileSync(gridPath))).toEqual({ width: 300, height: 200 });
+    fs.unlinkSync(gridPath);
+    fs.unlinkSync(path.join(process.cwd(), "last-screenshot.png"));
+  });
+
+  it("downscales wide images, never upscales", () => {
+    const big = decodePng(solidPng(400, 200, 200, 0, 0));
+    const small = downscalePx(big, 100);
+    expect(small.width).toBe(100);
+    expect(small.height).toBe(50);
+    expect(pixelOf(small, 0, 0)).toEqual([200, 0, 0]);
+    const tiny = decodePng(solidPng(60, 40, 1, 2, 3));
+    const kept = downscalePx(tiny, 800);
+    expect(kept.width).toBe(60);
+    expect(kept.height).toBe(40);
+  });
+
+  it("labels show true pixels on a shrunk copy", () => {
+    const px = decodePng(solidPng(200, 100, 0, 0, 0));
+    overlayGrid(px, 50, 2);
+    expect(pixelOf(px, 50, 60)).toEqual([255, 0, 0]);
+    let white = 0;
+    for (let y = 0; y < 9; y++) {
+      for (let x = 50; x < 68; x++) {
+        const [r, g, b] = pixelOf(px, x, y);
+        if (r === 255 && g === 255 && b === 255) white += 1;
+      }
+    }
+    expect(white).toBeGreaterThan(10);
+  });
+
+  it("screenshot tool downsizes big captures and states both sizes", async () => {
+    const tools = createBuiltinTools("test");
+    const buf = solidPng(1600, 900, 10, 20, 30);
+    const local = { screenshot: async () => buf };
+    const res = await executeTool("screenshot", {}, tools, toolCtx(local));
+    expect(res.error || "").toBe("");
+    expect(res.result).toContain("1600×900 pixels");
+    expect(res.result).toContain("800×450");
+    expect(res.result).toContain("TRUE pixels");
+    const gridPath = /Screenshot saved: (\S+)/.exec(res.result)?.[1] as string;
+    expect(readPngDimensions(fs.readFileSync(gridPath))).toEqual({ width: 800, height: 450 });
     fs.unlinkSync(gridPath);
     fs.unlinkSync(path.join(process.cwd(), "last-screenshot.png"));
   });

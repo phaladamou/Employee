@@ -32,6 +32,39 @@ export function decodePng(buf: Buffer): GridPixels {
   return { width: png.width, height: png.height, data: Buffer.from(png.data) };
 }
 
+/** Max attach width: vision models resize anyway — no need to send megapixels. */
+export const ATTACH_MAX_WIDTH = 800;
+
+/** Box-average shrink to `maxWidth` (never upscales; fresh buffer). */
+export function downscalePx(px: GridPixels, maxWidth: number = ATTACH_MAX_WIDTH): GridPixels {
+  if (px.width <= maxWidth) return { width: px.width, height: px.height, data: Buffer.from(px.data) };
+  const f = maxWidth / px.width;
+  const w = Math.max(1, Math.floor(px.width * f));
+  const h = Math.max(1, Math.floor(px.height * f));
+  const out = Buffer.alloc(w * h * 4);
+  const sum = new Float64Array(w * h * 4);
+  for (let sy = 0; sy < px.height; sy++) {
+    const cy = Math.min(h - 1, Math.floor((sy * h) / px.height));
+    for (let sx = 0; sx < px.width; sx++) {
+      const cx = Math.min(w - 1, Math.floor((sx * w) / px.width));
+      const o = (cy * w + cx) * 4;
+      const i = (sy * px.width + sx) * 4;
+      sum[o] += px.data[i];
+      sum[o + 1] += px.data[i + 1];
+      sum[o + 2] += px.data[i + 2];
+      sum[o + 3] += 1;
+    }
+  }
+  for (let c = 0; c < w * h; c++) {
+    const n = sum[c * 4 + 3] || 1;
+    out[c * 4] = Math.round(sum[c * 4] / n);
+    out[c * 4 + 1] = Math.round(sum[c * 4 + 1] / n);
+    out[c * 4 + 2] = Math.round(sum[c * 4 + 2] / n);
+    out[c * 4 + 3] = 255;
+  }
+  return { width: w, height: h, data: out };
+}
+
 export function encodePng(px: GridPixels): Buffer {
   const png = new PNG({ width: px.width, height: px.height });
   px.data.copy(png.data);
@@ -57,7 +90,7 @@ const DIGITS: Record<string, string[]> = {
  * (black halo) along the top and left edges. Everything clips to the image,
  * so tiny images simply get fewer marks — never a crash.
  */
-export function overlayGrid(px: GridPixels, step = 100): void {
+export function overlayGrid(px: GridPixels, step = 100, labelScale = 1): void {
   const set = (x: number, y: number, r: number, g: number, b: number): void => {
     if (x < 0 || y < 0 || x >= px.width || y >= px.height) return;
     const i = (y * px.width + x) * 4;
@@ -90,6 +123,7 @@ export function overlayGrid(px: GridPixels, step = 100): void {
       }
     });
   };
-  for (let gx = 0; gx < px.width; gx += step) drawLabel(String(gx), gx + 2, 1);
-  for (let gy = 0; gy < px.height; gy += step) drawLabel(String(gy), 1, gy + 2);
+  // Labels show TRUE pixels (labelScale maps attach pixels back to real ones).
+  for (let gx = 0; gx < px.width; gx += step) drawLabel(String(Math.round(gx * labelScale)), gx + 2, 1);
+  for (let gy = 0; gy < px.height; gy += step) drawLabel(String(Math.round(gy * labelScale)), 1, gy + 2);
 }
