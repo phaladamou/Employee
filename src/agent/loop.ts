@@ -163,7 +163,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   if (initialMessages.length > 0) {
     const formatted = initialMessages.map((m) => "[Message from " + m.fromAddress + "]: " + m.content).join("\n\n");
     const directive =
-      "\n\n(Reply in the same language as the user. If this needs no action, just answer directly. Only call tools when the user asked for something to be done, checked, found, or verified.)";
+      "\n\n(Reply in the same language as the user. If this needs no action, just answer directly. Only call tools when the user asked for something to be done, checked, found, or verified. If action is needed, open with exec, inspect or key — screenshot only to read unknown content.)";
     const replySystem = buildSystemPrompt({ identity, config, state: db.getAgentState(), db, tools, skills, isFirstRun: false });
     const replyMessages = buildContextMessages(replySystem, recentTurns(), { content: formatted + directive, source: "inbox" });
     let decisionRes: any;

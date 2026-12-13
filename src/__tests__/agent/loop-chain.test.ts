@@ -1226,4 +1226,34 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("decision nudges cheap first moves over screenshots", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = { exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }) };
+      const seen: Array<{ messages: Array<{ content?: string }> }> = [];
+      const inference: InferenceClient = {
+        chat: (async (messages: never) => {
+          seen.push({ messages: messages as never });
+          return textTurn("All quiet.") as never;
+        }) as never,
+        setLowComputeMode: () => {},
+        getDefaultModel: () => "fake",
+      };
+      inbox(db, "m33", "Open the browser");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const first = seen[0].messages[seen[0].messages.length - 1].content || "";
+      expect(first).toContain("open with exec, inspect or key");
+    } finally {
+      db.close();
+    }
+  });
 });
