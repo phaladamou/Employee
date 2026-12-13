@@ -23,8 +23,9 @@ const SUMMARY_THRESHOLD = 15;
 
 let tokenCounter: ReturnType<typeof createTokenCounter> | null = null;
 
-/** Maximum size for individual tool results in characters */
-export const MAX_TOOL_RESULT_SIZE = 10_000;
+/** Maximum size for individual tool results in history (the live view keeps
+ *  the full output; history keeps the head plus an omission note). */
+export const MAX_TOOL_RESULT_SIZE = 4_000;
 
 // Re-export for external use
 export type { TokenBudget };

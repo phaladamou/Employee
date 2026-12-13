@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildContextMessages } from "../../agent/context.js";
+import { MAX_TOOL_RESULT_SIZE, buildContextMessages, truncateToolResult } from "../../agent/context.js";
 import type { AgentTurn } from "../../types.js";
 
 function turn(overrides: Partial<AgentTurn>): AgentTurn {
@@ -49,5 +49,29 @@ describe("buildContextMessages history", () => {
     expect(joined).not.toContain("no tool call");
     // The thinking itself is still useful context.
     expect(joined).toContain("Some thought.");
+  });
+
+  it("caps history tool results at 4000 chars with an omission note", () => {
+    expect(MAX_TOOL_RESULT_SIZE).toBe(4000);
+    expect(truncateToolResult("x".repeat(100))).toBe("x".repeat(100));
+    const cut = truncateToolResult("y".repeat(5000));
+    expect(cut.length).toBeLessThan(5000);
+    expect(cut).toContain("TRUNCATED");
+    expect(cut).toContain("1000 characters omitted");
+  });
+
+  it("compresses old turns once history passes the budget", () => {
+    const big = "z".repeat(30000);
+    const turns = [
+      turn({ input: "first", inputSource: "inbox", thinking: "old-" + big }),
+      turn({ input: "second", inputSource: "inbox", thinking: "mid-" + big }),
+      turn({ input: "third", inputSource: "inbox", thinking: "new work here" }),
+    ];
+    const msgs = buildContextMessages("sys", turns, { content: "go", source: "inbox" });
+    const joined = msgs.map((m) => m.content).join("\n");
+    expect(joined).toContain("turns compressed");
+    expect(joined).toContain("new work here");
+    expect(joined).not.toContain("old-" + big);
+    expect(joined).toContain("mid-");
   });
 });

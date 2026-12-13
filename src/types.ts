@@ -764,7 +764,7 @@ export interface TokenBudget {
 export const DEFAULT_TOKEN_BUDGET: TokenBudget = {
   total: 100000,
   systemPrompt: 20000,
-  recentTurns: 50000,
+  recentTurns: 16000,
   toolResults: 20000,
   memoryRetrieval: 10000,
 };

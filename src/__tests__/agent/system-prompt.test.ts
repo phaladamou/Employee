@@ -1,0 +1,32 @@
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+import { buildSystemPrompt } from "../../agent/system-prompt.js";
+import { createBuiltinTools } from "../../agent/tools.js";
+import { createDatabase } from "../../state/database.js";
+
+describe("system prompt token diet", () => {
+  it("points at callable tools instead of embedding every schema", () => {
+    const db = createDatabase(
+      path.join(os.tmpdir(), "employee-prompt-test-" + Math.random().toString(36).slice(2), "test.db"),
+    );
+    try {
+      const tools = createBuiltinTools("test");
+      const sys = buildSystemPrompt({
+        identity: { name: "Employee" },
+        config: { genesisPrompt: "x" },
+        state: "awake",
+        db,
+        tools,
+        skills: [],
+        isFirstRun: false,
+      } as never);
+      expect(sys).toContain("callable functions");
+      expect(sys).not.toContain("- exec (vm)");
+      expect(sys.length).toBeLessThan(10000);
+    } finally {
+      db.close();
+    }
+  });
+});
