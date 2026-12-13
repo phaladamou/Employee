@@ -1102,4 +1102,33 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("delivery mirror nudges finish right after a substantial talk", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = { exec: async () => ({ stdout: "hi", stderr: "", exitCode: 0 }) };
+      const delivery = "First full answer. " + "x".repeat(250);
+      const inference = scriptedInference([
+        toolTurn("exec", { command: "one" }, "Acting."),
+        textTurn(delivery),
+        toolTurn("finish", { status: "done", summary: "Done." }, "Done."),
+      ]);
+      inbox(db, "m30", "Do things");
+      const events: AgentLoopEvent[] = [];
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => events.push(e),
+      });
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("do not repeat it"))).toBe(true);
+      expect(events.some((e) => e.type === "mission-completed")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
 });

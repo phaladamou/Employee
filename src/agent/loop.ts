@@ -631,8 +631,15 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           break;
         }
         const todos = formatTodos(session.todos);
+        let cont = "Continue.";
+        if (substantialTalks >= 1 && !deliveryNoted) {
+          deliveryNoted = true;
+          cont +=
+            "\nNote: you already delivered a full answer above. " +
+            "Your method: if it was complete, call finish now \u2014 do not repeat it.";
+        }
         pendingInput = {
-          content: (todos !== "" ? todos + "\n" : "") + "Continue.",
+          content: (todos !== "" ? todos + "\n" : "") + cont,
           source: "system",
           ...(lastShot !== undefined ? { images: [lastShot] } : {}),
         };
