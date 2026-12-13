@@ -24,6 +24,7 @@ import type {
 } from "../types.js";
 import type { PolicyEngine } from "./policy-engine.js";
 import { sanitizeToolResult, sanitizeInput } from "./injection-defense.js";
+import { decodePng, encodePng, overlayGrid, readPngDimensions } from "./screenshot-grid.js";
 import { createLogger } from "../observability/logger.js";
 
 const logger = createLogger("tools");
@@ -340,7 +341,7 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
     {
       name: "screenshot",
       description:
-        "Capture the current screen to a PNG file. The image is attached to your next view automatically: LOOK at it before describing anything on screen. Fails honestly on headless machines.",
+        "Capture the current screen to a PNG file. The image is attached to your next view automatically: LOOK at it before describing anything on screen. Your attached copy carries a red coordinate grid (every 100px) for click() aim — read positions from its labels, ignore it when describing. Fails honestly on headless machines.",
       category: "vm",
       riskLevel: "safe",
       parameters: {
@@ -361,7 +362,19 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
           } catch {
             // Read-only workdir: the tmp file above still works for vision.
           }
-          return `Screenshot saved: ${file} (it stays attached to your views until you take a new one — do NOT capture again to see the same screen). To SHOW it to the user, embed ![screenshot](last-screenshot.png) — never invent paths.`;
+          // Grid overlay for the agent's own views (aiming); the clean files
+          // above stay untouched for the user display.
+          try {
+            const dims = readPngDimensions(buf);
+            if (dims === null) throw new Error("not a PNG");
+            const px = decodePng(buf);
+            overlayGrid(px);
+            const gridFile = nodePath.join(nodeOs.tmpdir(), `employee-shot-grid-${Date.now()}.png`);
+            nodeFs.writeFileSync(gridFile, encodePng(px));
+            return `Screenshot saved: ${gridFile} (${dims.width}×${dims.height} pixels — click coordinates use this exact grid. Red lines + white numbers every 100px are a coordinate overlay, NOT screen content: read the target position from the nearest labels. It stays attached to your views until you take a new one — do NOT capture again to see the same screen). To SHOW it to the user, embed ![screenshot](last-screenshot.png) — never invent paths, never show the grid file.`;
+          } catch {
+            return `Screenshot saved: ${file} (it stays attached to your views until you take a new one — do NOT capture again to see the same screen). To SHOW it to the user, embed ![screenshot](last-screenshot.png) — never invent paths.`;
+          }
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           return `ERROR: cannot capture the screen (${msg.slice(0, 160)}). Headless machine or no capture tool?`;
