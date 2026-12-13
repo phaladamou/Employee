@@ -215,7 +215,9 @@ export interface OpenCommand {
 
 /** Native viewer command per OS — pure, so tests pin every platform. */
 export function buildOpenCommand(file: string, platform: NodeJS.Platform = process.platform): OpenCommand {
-  if (platform === "win32") return { cmd: "cmd", args: ["/c", "start", "", `"${file}"`] };
+  // No manual quoting: Node quotes args for CreateProcess itself, and embedded
+  // quotes break cmd / start. Explorer opens the file with its app directly.
+  if (platform === "win32") return { cmd: "explorer.exe", args: [file] };
   if (platform === "darwin") return { cmd: "open", args: [file] };
   return { cmd: "xdg-open", args: [file] };
 }

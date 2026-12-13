@@ -166,8 +166,8 @@ describe("tui images", () => {
 
   it("builds the native viewer command per platform", () => {
     expect(buildOpenCommand("C:\\a\\b.png", "win32")).toEqual({
-      cmd: "cmd",
-      args: ["/c", "start", "", '"C:\\a\\b.png"'],
+      cmd: "explorer.exe",
+      args: ["C:\\a\\b.png"],
     });
     expect(buildOpenCommand("/tmp/a.png", "darwin")).toEqual({ cmd: "open", args: ["/tmp/a.png"] });
     expect(buildOpenCommand("/tmp/a.png", "linux")).toEqual({ cmd: "xdg-open", args: ["/tmp/a.png"] });
