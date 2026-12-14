@@ -27,6 +27,7 @@ describe("system prompt token diet", () => {
       expect(sys).toContain("Launch each app ONCE per mission");
       expect(sys).toContain("Prefer deterministic commands over vision");
       expect(sys).toContain("no screenshot needed");
+      expect(sys).toContain("ctrl+shift+tab");
       expect(sys).not.toContain("- exec (vm)");
       expect(sys.length).toBeLessThan(10000);
     } finally {
