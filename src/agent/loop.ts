@@ -54,6 +54,16 @@ function formatTodos(todos: Array<{ content: string; status: string }>): string 
   );
 }
 
+/** True when a tool turn produced a usable inspect list (excludes ERROR strings). */
+export function isUsefulInspectResult(toolName: string, stdout: string, success: boolean): boolean {
+  return (
+    toolName === "inspect" &&
+    success &&
+    !stdout.startsWith("ERROR") &&
+    !stdout.includes("No named on-screen elements")
+  );
+}
+
 export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   const { identity, config, db, local, inference, skills, onStateChange, onTurnComplete } = options;
   const emit = options.onEvent;
@@ -318,6 +328,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let failedHadShot = false;
   let shotCount = 0;
   let shotChurnNoted = false;
+  let prevUsefulInspect = false;
   const takeImages = (): { images: string[] } | Record<string, never> => {
     if (shotPending && lastShot !== undefined) {
       shotPending = false;
@@ -627,6 +638,12 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
             feedback += "\n[Vision: the screenshot file could not be read back — describe it by path only.]";
           }
         }
+        if (toolName === "screenshot" && obs.success && prevUsefulInspect) {
+          feedback +=
+            "\nNote: your last inspect already listed exact centers (taskbar first) — click one from that list instead of capturing again. " +
+            "Re-capture only if the target is truly absent from it.";
+        }
+        prevUsefulInspect = isUsefulInspectResult(toolName, obs.stdout || "", obs.success);
         pendingInput = {
           content: (todos !== "" ? todos + "\n" : "") + "Continue." + feedback,
           source: "system",

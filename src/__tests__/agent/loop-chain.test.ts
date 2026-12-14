@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createDatabase } from "../../state/database.js";
-import { runAgentLoop } from "../../agent/loop.js";
+import { isUsefulInspectResult, runAgentLoop } from "../../agent/loop.js";
 import { WorkingMemoryManager } from "../../memory/working.js";
 import { PNG } from "pngjs";
 import { readPngDimensions } from "../../agent/screenshot-grid.js";
@@ -1255,5 +1255,55 @@ describe("runAgentLoop chaining", () => {
     } finally {
       db.close();
     }
+  });
+
+  it("steers screenshot-after-inspect back to the exact list", async () => {
+    const realPlatform = process.platform;
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    try {
+      const db = createDatabase(tempDbPath());
+      try {
+        const tinyPng = Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+          "base64",
+        );
+        const localStub = {
+          exec: async () => ({ stdout: "Google Chrome | Button | 121,888 | 32x32", stderr: "", exitCode: 0 }),
+          screenshot: async () => tinyPng,
+        };
+        const inference = scriptedInference([
+          toolTurn("inspect", {}, "Looking."),
+          toolTurn("screenshot", {}, "Checking."),
+          toolTurn("finish", { status: "done", summary: "Saw it." }, "Done."),
+          textTurn("all done"),
+        ]);
+        inbox(db, "m34", "Open the browser");
+        await runAgentLoop({
+          identity: testIdentity(),
+          config: testConfig(),
+          db,
+          local: localStub as never,
+          inference,
+          skills: [],
+          onEvent: () => {},
+        });
+        const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+        expect(inputs.some((i) => i.includes("already listed exact centers"))).toBe(true);
+      } finally {
+        db.close();
+      }
+    } finally {
+      Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
+    }
+  });
+});
+
+describe("isUsefulInspectResult", () => {
+  it("accepts only successful listings with elements", () => {
+    expect(isUsefulInspectResult("inspect", "Google Chrome | Button | 1,2 | 3x4", true)).toBe(true);
+    expect(isUsefulInspectResult("inspect", "ERROR: inspect failed", true)).toBe(false);
+    expect(isUsefulInspectResult("inspect", "No named on-screen elements found", true)).toBe(false);
+    expect(isUsefulInspectResult("inspect", "Google Chrome | Button | 1,2 | 3x4", false)).toBe(false);
+    expect(isUsefulInspectResult("screenshot", "Screenshot saved: x", true)).toBe(false);
   });
 });
