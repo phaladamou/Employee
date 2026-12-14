@@ -24,6 +24,8 @@ describe("inspect command", () => {
     expect(script).toContain("Shell_TrayWnd");
     expect(script).toContain("BoundingRectangle");
     expect(script).toContain("FindAll");
+    expect(script).toContain("ControlType.Document");
+    expect(script).toContain("1500");
     expect(script).toContain("$r.X + $r.Width / 2");
   });
 
@@ -38,7 +40,8 @@ describe("inspect result formatting", () => {
     const out = formatInspectResult(
       "Google Chrome | Button | 121,888 | 32x32\nMozilla Firefox | Button | 160,888 | 32x32\n",
     );
-    expect(out).toContain("click exact centers");
+    expect(out).toContain("click its center NOW");
+    expect(out).toContain("Screenshot only if the target is NOT listed");
     expect(out).toContain("Google Chrome | Button | 121,888");
     expect(out).toContain("2 shown");
   });

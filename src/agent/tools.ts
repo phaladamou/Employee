@@ -250,11 +250,14 @@ export function buildInspectCommand(platform: NodeJS.Platform = process.platform
     "  if ($script:remain -le 0) { return }",
     "  if ($depth -gt $maxDepth) { return }",
     "  $script:visits++",
-    "  if ($script:visits -gt 4000) { $script:remain = 0; return }",
+    "  if ($script:visits -gt 1500) { $script:remain = 0; return }",
     "  $before = $script:out.Count",
     "  Emit $el",
     "  if ($script:out.Count -gt $before) { $script:remain-- }",
     "  if ($script:remain -le 0) { return }",
+    "  $ctype = ''",
+    "  try { $ctype = $el.Current.ControlType.ProgrammaticName } catch {}",
+    '  if ($ctype -eq "ControlType.Document") { return }',
     "  try {",
     "    $kids = $el.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)",
     "    foreach ($k in $kids) {",
@@ -299,7 +302,7 @@ export function formatInspectResult(stdout: string): string {
   }
   const shown = lines.slice(0, 120).join("\n").slice(0, 8000);
   return (
-    `On-screen elements (name | type | center-x,center-y | WxH) — click exact centers, no guessing (${lines.length} shown, taskbar first):\n` +
+    `On-screen elements (name | type | center-x,center-y | WxH), taskbar first (${lines.length} shown). If your target is listed, click its center NOW — no screenshot needed. Screenshot only if the target is NOT listed:\n` +
     shown
   );
 }

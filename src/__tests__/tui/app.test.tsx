@@ -441,6 +441,38 @@ describe("TUI App", () => {
     unmount();
   });
 
+  it("prints Stopping once no matter how often ctrl+C is mashed", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const cancelMission = vi.fn();
+    const runner: TuiRunner = {
+      submitMission: vi.fn(async () => {
+        await gate;
+      }),
+      cancelMission,
+    };
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("Long");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    stdin.write("\x03");
+    await tick();
+    stdin.write("\x03");
+    await tick();
+    stdin.write("\x03");
+    await tick();
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("Stopping…");
+    expect(frame.match(/Stopping…/g)).toHaveLength(1);
+    release();
+    unmount();
+  });
+
   it("shows thinking seconds until the first real response", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => {

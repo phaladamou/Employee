@@ -329,6 +329,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
   // Missions typed while one runs wait here, visibly, and start on their own.
   const [queue, setQueue] = useState<string[]>([]);
   const queueRef = useRef<string[]>([]);
+  const stoppingRef = useRef(false);
   const [agentState, setAgentState] = useState("idle");
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -485,6 +486,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
   const launch = useCallback(
     (text: string) => {
       runStartRef.current = Date.now();
+      stoppingRef.current = false;
       setThinkSecs(0);
       appendLines([makeLine("user", text)]);
       setInput("");
@@ -591,7 +593,10 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
     if (key.ctrl && inputKey === "c") {
       // Ctrl+C stops the running mission; idle Ctrl+C quits as before.
       if (running) {
-        appendLines([makeLine("info", "Stopping…")]);
+        if (!stoppingRef.current) {
+          stoppingRef.current = true;
+          appendLines([makeLine("info", "Stopping…")]);
+        }
         runner.cancelMission();
       } else {
         exit();
