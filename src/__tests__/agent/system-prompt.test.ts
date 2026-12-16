@@ -33,6 +33,7 @@ describe("system prompt token diet", () => {
       expect(sys).toContain("goto_tab(query) FIRST");
       expect(sys).toContain("never re-verify after goto_tab");
       expect(sys).toContain("never a third goto_tab");
+      expect(sys).toContain("call enable_cdp once");
       expect(sys).toContain("verify from the OS");
       expect(sys).toContain("never just to confirm");
       expect(sys).not.toContain("VERIFY a result");

@@ -392,6 +392,50 @@ export async function tryCdpGotoTab(query: string, opts?: { port?: number; host?
   }
 }
 
+export function buildEnableCdpCommand(platform: NodeJS.Platform = process.platform): string {
+  if (platform !== "win32") {
+    throw new Error("enable_cdp relaunches Chrome on Windows only — on this platform, start Chrome yourself with --remote-debugging-port=9222.");
+  }
+  const script = [
+    "$chrome = $null",
+    "try { $chrome = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\chrome.exe' -ErrorAction Stop).'(default)' } catch { }",
+    "if (-not $chrome -or -not (Test-Path $chrome)) {",
+    "  $cands = @($env:ProgramFiles + '/Google/Chrome/Application/chrome.exe', ${env:ProgramFiles(x86)} + '/Google/Chrome/Application/chrome.exe', $env:LOCALAPPDATA + '/Google/Chrome/Application/chrome.exe')",
+    "  foreach ($p in $cands) { if (Test-Path $p) { $chrome = $p; break } }",
+    "}",
+    "if (-not $chrome) { 'RESULT: chrome.exe not found.'; exit }",
+    "Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force",
+    "$w = 0",
+    "while ((Get-Process chrome -ErrorAction SilentlyContinue) -and ($w -lt 60)) { Start-Sleep -Milliseconds 500; $w++ }",
+    "Start-Process $chrome '--remote-debugging-port=9222 --restore-last-session'",
+    "$ready = $false",
+    "for ($i = 0; $i -lt 20; $i++) {",
+    "  Start-Sleep -Seconds 2",
+    "  try { $r = Invoke-WebRequest 'http://127.0.0.1:9222/json/list' -TimeoutSec 2 -UseBasicParsing; if ($r.StatusCode -eq 200) { $ready = $true; break } } catch { }",
+    "}",
+    "if (-not $ready) { 'RESULT: relaunched but CDP did not answer in 40s.'; exit }",
+    "$fixed = 0",
+    "try {",
+    "  $shell = New-Object -ComObject WScript.Shell",
+    "  $dirs = @($env:USERPROFILE + '/Desktop', $env:APPDATA + '/Microsoft/Windows/Start Menu/Programs', $env:APPDATA + '/Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar')",
+    "  foreach ($d in $dirs) {",
+    "    if (-not (Test-Path $d)) { continue }",
+    "    foreach ($f in (Get-ChildItem $d -Filter *.lnk -Recurse -ErrorAction SilentlyContinue)) {",
+    "      $sc = $shell.CreateShortcut($f.FullName)",
+    "      if ($sc.TargetPath -like '*chrome.exe' -and $sc.Arguments -notlike '*remote-debugging-port*') {",
+    "        $sc.Arguments = ($sc.Arguments + ' --remote-debugging-port=9222').Trim()",
+    "        $sc.Save()",
+    "        $fixed++",
+    "      }",
+    "    }",
+    "  }",
+    "} catch { }",
+    "'RESULT: Chrome relaunched with CDP on 9222 (' + $fixed + ' shortcuts updated).'",
+  ].join("\n");
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  return `powershell -NoProfile -NonInteractive -EncodedCommand ${encoded}`;
+}
+
 export function buildChromeFrontCommand(platform: NodeJS.Platform = process.platform): string {
   if (platform !== "win32") {
     throw new Error("window foreground check needs Windows automation.");
@@ -823,6 +867,50 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
         const out = (res.stdout || "").trim().slice(0, 1000);
         const hint = "\n(CDP unavailable — Chrome needs --remote-debugging-port=9222 for precise targeting.)";
         return (out !== "" ? out : "goto_tab returned no output — verify with tasklist.") + hint;
+      },
+    },
+    {
+      name: "enable_cdp",
+      description:
+        "Relaunch Chrome with remote debugging for exact tab control (Windows): restores tabs, persists the flag in shortcuts, verifies. Idempotent. Warn: close unsaved web work first — incognito and drafts do not restore.",
+      category: "vm",
+      riskLevel: "caution",
+      parameters: {
+        type: "object",
+        properties: {},
+      },
+      execute: async (_args, ctx) => {
+        const port = Number(process.env.EMPLOYEE_CDP_PORT ?? 9222) || 9222;
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 2000);
+          try {
+            const res = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: ctrl.signal });
+            if (res.ok) {
+              const tabs = (await res.json()) as CdpTab[];
+              const pages = tabs.filter((t) => t.type === "page").length;
+              return `RESULT: CDP already on (${port}, ${pages} tabs) — nothing relaunched.`;
+            }
+          } finally {
+            clearTimeout(timer);
+          }
+        } catch {
+          // Unreachable: fall through to the relaunch.
+        }
+        if (process.platform !== "win32") {
+          return "ERROR: enable_cdp relaunches Chrome on Windows only. On this platform, start Chrome yourself with --remote-debugging-port=9222.";
+        }
+        const res = await ctx.local.exec(buildEnableCdpCommand(), 240_000);
+        if (res.exitCode !== 0) {
+          const detail = (res.stderr || res.stdout || "").trim().slice(0, 300);
+          return `ERROR: enable_cdp failed (${detail || "exit " + res.exitCode}).`;
+        }
+        const probe = await tryCdpGotoTab("cdp-probe-zzz-no-such-tab");
+        const psOut = (res.stdout || "").trim().slice(0, 500);
+        if (probe === null) {
+          return `ERROR: relaunch ran but CDP is unreachable (${psOut || "no output"}). Start Chrome by hand with --remote-debugging-port=9222 and retry.`;
+        }
+        return psOut + "\n" + probe;
       },
     },
     {

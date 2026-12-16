@@ -9,6 +9,7 @@ import { WorkingMemoryManager } from "../../memory/working.js";
 import { PNG } from "pngjs";
 import { readPngDimensions } from "../../agent/screenshot-grid.js";
 import type { AgentLoopEvent } from "../../agent/loop-events.js";
+import { closedPort, mockCdp, withCdpEnv, type MockCdp } from "./cdp-mock.js";
 import type { InferenceClient } from "../../types.js";
 
 function toolTurn(name: string, args: Record<string, unknown>, thinking: string) {
@@ -1821,6 +1822,62 @@ describe("runAgentLoop chaining", () => {
       expect(inputs.some((i) => i.includes("same question as above"))).toBe(true);
     } finally {
       db.close();
+    }
+  });
+
+  it("enables CDP mid-mission then hits the tab exactly", async () => {
+    const realPlatform = process.platform;
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    const port = await closedPort();
+    let mock: MockCdp | null = null;
+    const decode = (cmd: string): string => Buffer.from(cmd.split(" ").pop() as string, "base64").toString("utf16le");
+    try {
+      await withCdpEnv(port, async () => {
+        const db = createDatabase(tempDbPath());
+        try {
+          const localStub = {
+            exec: async (cmd: string) => {
+              const ps = decode(cmd);
+              if (ps.includes("restore-last-session")) {
+                mock = await mockCdp(
+                  [{ id: "G", title: "Gmail", url: "https://mail.google.com/", type: "page" }],
+                  { port },
+                );
+                return { stdout: "RESULT: Chrome relaunched with CDP on 9222.", stderr: "", exitCode: 0 };
+              }
+              if (ps.includes("already in front")) {
+                return { stdout: "RESULT: chrome already in front: x", stderr: "", exitCode: 0 };
+              }
+              return { stdout: "RESULT: tab not found for query.", stderr: "", exitCode: 0 };
+            },
+          };
+          const inference = scriptedInference([
+            toolTurn("goto_tab", { query: "gmail" }, "Going."),
+            toolTurn("enable_cdp", {}, "Enabling."),
+            toolTurn("goto_tab", { query: "gmail" }, "Going again."),
+            toolTurn("finish", { status: "done", summary: "On Gmail." }, "Done."),
+            textTurn("all done"),
+          ]);
+          inbox(db, "m50", "Go to the Gmail tab");
+          await runAgentLoop({
+            identity: testIdentity(),
+            config: testConfig(),
+            db,
+            local: localStub as never,
+            inference,
+            skills: [],
+            onEvent: () => {},
+          });
+          const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+          expect(inputs.some((i) => i.includes("now on tab: Gmail"))).toBe(true);
+        } finally {
+          db.close();
+        }
+      });
+      expect(mock?.activated ?? []).toEqual(["G"]);
+    } finally {
+      if (mock) await mock.close();
+      Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
     }
   });
 });

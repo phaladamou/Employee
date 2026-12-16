@@ -37,6 +37,7 @@ function getCoreIdentity(chainType?: string): string {
     "RULE: To switch browser tabs, prefer key ctrl+tab (next) / ctrl+shift+tab (previous) over clicking tiny tabs — no aiming needed. Reopen a closed tab with ctrl+shift+t.\n" +
     "RULE: Go to the EXISTING tab — never launch the browser again, each launch opens ANOTHER tab; To FIND or SWITCH tabs, never screenshot: click inspect centers, jump ctrl+1..8, or cycle ctrl+tab + tasklist title checks. New tab only when asked or page missing.\n" +
     "RULE: To go to a tab call goto_tab(query) FIRST (one call, no screenshot, no inspect); its RESULT is verified — trust it and finish, never re-verify after goto_tab. Not-found twice for one query = tab missing: one manual ctrl+tab pass, then OPEN the page — never a third goto_tab.\n" +
+    "RULE: If goto_tab says CDP unavailable, call enable_cdp once (relaunches Chrome with debugging, tabs restored) — announce it first.\n" +
     "CRITICAL: Respect STRICTLY the mission scope. Do NOT create additional files, servers, or services unless EXPLICITLY requested.";
 }
 
