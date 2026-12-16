@@ -1465,6 +1465,82 @@ describe("runAgentLoop chaining", () => {
       Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
     }
   });
+
+  it("refuses tasklist re-verification after goto_tab", async () => {
+    const realPlatform = process.platform;
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    try {
+      const db = createDatabase(tempDbPath());
+      try {
+        const localStub = {
+          exec: async (cmd: string) =>
+            cmd.includes("tasklist")
+              ? { stdout: "chrome.exe", stderr: "", exitCode: 0 }
+              : { stdout: "RESULT: now on tab: Gmail", stderr: "", exitCode: 0 },
+        };
+        const inference = scriptedInference([
+          toolTurn("goto_tab", { query: "gmail" }, "Going."),
+          toolTurn("exec", { command: "tasklist" }, "Verifying."),
+          toolTurn("finish", { status: "done", summary: "On Gmail." }, "Done."),
+          textTurn("all done"),
+        ]);
+        inbox(db, "m40", "Go to the Gmail tab");
+        await runAgentLoop({
+          identity: testIdentity(),
+          config: testConfig(),
+          db,
+          local: localStub as never,
+          inference,
+          skills: [],
+          onEvent: () => {},
+        });
+        const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+        expect(inputs.some((i) => i.includes("already verified this via window title"))).toBe(true);
+      } finally {
+        db.close();
+      }
+    } finally {
+      Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
+    }
+  });
+
+  it("allows investigating after goto_tab reports not-found", async () => {
+    const realPlatform = process.platform;
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    try {
+      const db = createDatabase(tempDbPath());
+      try {
+        const localStub = {
+          exec: async (cmd: string) =>
+            cmd.includes("tasklist")
+              ? { stdout: "chrome.exe", stderr: "", exitCode: 0 }
+              : { stdout: "RESULT: tab not found for query.", stderr: "", exitCode: 0 },
+        };
+        const inference = scriptedInference([
+          toolTurn("goto_tab", { query: "gmail" }, "Going."),
+          toolTurn("exec", { command: "tasklist" }, "Investigating."),
+          toolTurn("finish", { status: "done", summary: "Not there." }, "Done."),
+          textTurn("all done"),
+        ]);
+        inbox(db, "m41", "Go to the Gmail tab");
+        await runAgentLoop({
+          identity: testIdentity(),
+          config: testConfig(),
+          db,
+          local: localStub as never,
+          inference,
+          skills: [],
+          onEvent: () => {},
+        });
+        const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+        expect(inputs.some((i) => i.includes("already verified this via window title"))).toBe(false);
+      } finally {
+        db.close();
+      }
+    } finally {
+      Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
+    }
+  });
 });
 
 describe("isUsefulInspectResult", () => {

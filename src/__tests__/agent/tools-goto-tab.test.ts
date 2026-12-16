@@ -15,18 +15,23 @@ function decodePowershell(cmd: string): string {
 }
 
 describe("goto_tab command", () => {
-  it("foregrounds a matching window or cycles tabs on Windows", () => {
+  it("jumps straight via tab search on Windows", () => {
     const plain = decodePowershell(buildGotoTabCommand("gmail", "win32"));
     expect(plain).toContain("$q = 'gmail'");
     expect(plain).toContain("MainWindowTitle");
     expect(plain).toContain("AppActivate");
-    expect(plain).toContain("SendWait('^{TAB}')");
+    expect(plain).toContain("SendWait('^+a')");
+    expect(plain).toContain("SendWait('gmail')");
+    expect(plain).toContain("SendWait('{ENTER}')");
     expect(plain).toContain("now on tab");
+    expect(plain).toContain("no further check needed");
     expect(plain).toContain("chrome not running");
+    expect(plain).not.toContain("^{TAB}");
   });
 
-  it("escapes quotes in the query", () => {
+  it("escapes quotes and SendKeys specials in the query", () => {
     expect(decodePowershell(buildGotoTabCommand("l'onglet", "win32"))).toContain("$q = 'l''onglet'");
+    expect(decodePowershell(buildGotoTabCommand("c++", "win32"))).toContain("SendWait('c{+}{+}')");
   });
 
   it("refuses non-Windows with guidance", () => {

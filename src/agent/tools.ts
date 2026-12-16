@@ -354,6 +354,7 @@ export function buildGotoTabCommand(
     throw new Error(`goto_tab switches browser tabs via Windows automation — not supported on ${os}. Foreground the browser once, then key ctrl+tab and read window titles instead.`);
   }
   const q = query.replace(/'/g, "''");
+  const typed = q.replace(/([+^%~(){}[\]])/g, "{$1}");
   const script = [
     "Add-Type -AssemblyName System.Windows.Forms",
     "Add-Type -AssemblyName Microsoft.VisualBasic",
@@ -363,23 +364,24 @@ export function buildGotoTabCommand(
     "foreach ($p in $chromes) {",
     "  if ($p.MainWindowTitle -like ('*' + $q + '*')) {",
     "    [Microsoft.VisualBasic.Interaction]::AppActivate($p.Id) | Out-Null",
-    "    'RESULT: foregrounded window already on tab: ' + $p.MainWindowTitle",
+    "    'RESULT: foregrounded window already on tab: ' + $p.MainWindowTitle + ' — verified via window title, no further check needed.'",
     "    exit",
     "  }",
     "}",
     "$w = $chromes | Select-Object -First 1",
     "[Microsoft.VisualBasic.Interaction]::AppActivate($w.Id) | Out-Null",
-    "Start-Sleep -Milliseconds 400",
-    "$seen = @()",
-    "for ($i = 0; $i -lt 15; $i++) {",
-    "  [System.Windows.Forms.SendKeys]::SendWait('^{TAB}')",
-    "  Start-Sleep -Milliseconds 400",
-    "  $t = (Get-Process -Id $w.Id -ErrorAction SilentlyContinue).MainWindowTitle",
-    "  if (-not $t) { $t = '' }",
-    "  $seen += $t",
-    "  if ($t -like ('*' + $q + '*')) { 'RESULT: now on tab: ' + $t; exit }",
-    "}",
-    "'RESULT: tab not found. Titles seen: ' + ($seen -join ' | ')",
+    "Start-Sleep -Milliseconds 300",
+    "[System.Windows.Forms.SendKeys]::SendWait('^+a')",
+    "Start-Sleep -Milliseconds 500",
+    "[System.Windows.Forms.SendKeys]::SendWait('" + typed + "')",
+    "Start-Sleep -Milliseconds 500",
+    "[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')",
+    "Start-Sleep -Milliseconds 500",
+    "$t = (Get-Process -Id $w.Id -ErrorAction SilentlyContinue).MainWindowTitle",
+    "if (-not $t) { $t = '' }",
+    "if ($t -like ('*' + $q + '*')) { 'RESULT: now on tab: ' + $t + ' — verified via window title, no further check needed.'; exit }",
+    "[System.Windows.Forms.SendKeys]::SendWait('{ESC}')",
+    "'RESULT: tab not found for query. Active title: ' + $t",
   ].join("\n");
   const encoded = Buffer.from(script, "utf16le").toString("base64");
   return `powershell -NoProfile -NonInteractive -EncodedCommand ${encoded}`;
@@ -704,7 +706,7 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
     {
       name: "goto_tab",
       description:
-        "Go to an already-open browser tab by title in ONE call (Windows): foregrounds the Chrome window already on it, else cycles tabs until the title matches. No screenshot, no inspect needed — opens nothing new.",
+        "Go to an already-open browser tab by title in ONE call (Windows): foregrounds the Chrome window already on it, else jumps straight to it via tab search. No screenshot, no inspect needed — opens nothing new.",
       category: "vm",
       riskLevel: "safe",
       parameters: {

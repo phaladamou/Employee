@@ -332,6 +332,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let shotCount = 0;
   let shotChurnNoted = false;
   let shotOsNoted = false;
+  let prevToolName = "";
+  let prevToolOk = false;
+  let prevToolOut = "";
   let prevUsefulInspect = false;
   const takeImages = (): { images: string[] } | Record<string, never> => {
     if (shotPending && lastShot !== undefined) {
@@ -622,6 +625,17 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
               " with no plan progress. Your method: the goal state is probably already reached \u2014 verify it once, then report and call finish instead of acting again.";
           }
         }
+        if (
+          toolName === "exec" &&
+          prevToolName === "goto_tab" &&
+          prevToolOk &&
+          /now on tab|already on tab/i.test(prevToolOut) &&
+          /tasklist|mainwindowtitle|get-process|window title/i.test(String(callArgs.command ?? ""))
+        ) {
+          feedback +=
+            "\nNote: goto_tab already verified this via window title. " +
+            "Your method: trust its RESULT and call finish — do not re-check with tasklist.";
+        }
         recentSuccess.push(obs.success);
         if (recentSuccess.length > 5) recentSuccess.shift();
         if (substantialTalks >= 1 && !deliveryNoted) {
@@ -676,6 +690,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
             "Re-capture only if the target is truly absent from it \\u2014 for tabs, never capture: cycle or jump by hotkey and read the window title.";
         }
         prevUsefulInspect = isUsefulInspectResult(toolName, obs.stdout || "", obs.success);
+        prevToolName = toolName;
+        prevToolOk = obs.success;
+        prevToolOut = (obs.stdout || "").slice(0, 200);
         pendingInput = {
           content: (todos !== "" ? todos + "\n" : "") + "Continue." + (shotCount === 0 ? PRE_CAPTURE_STEER : "") + feedback,
           source: "system",

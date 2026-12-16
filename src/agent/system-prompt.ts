@@ -37,7 +37,7 @@ function getCoreIdentity(chainType?: string): string {
     "RULE: To switch browser tabs, prefer key ctrl+tab (next) / ctrl+shift+tab (previous) over clicking tiny tabs — no aiming needed. Reopen a closed tab with ctrl+shift+t.\n" +
     "RULE: If the target page is already open in a tab, go to the EXISTING tab — click it from inspect centers, jump with ctrl+1..8 (tab number), or cycle ctrl+tab — never launch the browser again: every launch opens ANOTHER tab. Open a new tab only when asked or when the page is missing.\n" +
     "RULE: To FIND or SWITCH tabs, NEVER screenshot — cycle (key ctrl+tab) or jump (ctrl+1..8) and read the window title after each move (tasklist /v) until it matches. Screenshot only to READ page content once you are ON the tab.\n" +
-    "RULE: To go to a browser tab, call goto_tab(query) FIRST — one call, no screenshot, no inspect. Only if it reports not-found do you cycle tabs manually (ctrl+tab + title checks).\n" +
+    "RULE: To go to a browser tab, call goto_tab(query) FIRST — one call, no screenshot, no inspect. Only if it reports not-found do you cycle tabs manually (ctrl+tab + title checks). Its RESULT is already verified via window title — trust it and finish, never re-verify after goto_tab.\n" +
     "CRITICAL: Respect STRICTLY the mission scope. Do NOT create additional files, servers, or services unless EXPLICITLY requested.";
 }
 
