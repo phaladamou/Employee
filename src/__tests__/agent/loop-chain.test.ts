@@ -1296,6 +1296,77 @@ describe("runAgentLoop chaining", () => {
       Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
     }
   });
+
+  it("mirrors inspect/exec oscillation with no plan progress", async () => {
+    const realPlatform = process.platform;
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    try {
+      const db = createDatabase(tempDbPath());
+      try {
+        let n = 0;
+        const localStub = {
+          exec: async () => {
+            n += 1;
+            return { stdout: "Chrome window " + n, stderr: "", exitCode: 0 };
+          },
+        };
+        const inference = scriptedInference([
+          toolTurn("inspect", {}, "Looking."),
+          toolTurn("exec", { command: "tasklist" }, "Checking."),
+          toolTurn("inspect", {}, "Looking."),
+          toolTurn("exec", { command: "tasklist /fi status" }, "Checking."),
+          toolTurn("inspect", {}, "Looking."),
+          toolTurn("exec", { command: "echo open" }, "Checking."),
+          toolTurn("finish", { status: "done", summary: "Open." }, "Done."),
+          textTurn("all done"),
+        ]);
+        inbox(db, "m35", "Open Chrome on Gmail");
+        await runAgentLoop({
+          identity: testIdentity(),
+          config: testConfig(),
+          db,
+          local: localStub as never,
+          inference,
+          skills: [],
+          onEvent: () => {},
+        });
+        const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+        expect(inputs.some((i) => i.includes("only alternate between"))).toBe(true);
+      } finally {
+        db.close();
+      }
+    } finally {
+      Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
+    }
+  });
+
+  it("mirrors already-reached states back toward finish", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = {
+        exec: async () => ({ stdout: "chrome.exe", stderr: "", exitCode: 0 }),
+      };
+      const inference = scriptedInference([
+        toolTurn("exec", { command: "tasklist" }, "Chrome est d\u00e9j\u00e0 ouvert, je le mets au premier plan."),
+        toolTurn("finish", { status: "done", summary: "Open." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m36", "Open Chrome on Gmail");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("ALREADY reached"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
 });
 
 describe("isUsefulInspectResult", () => {

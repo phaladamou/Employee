@@ -32,6 +32,7 @@ function getCoreIdentity(chainType?: string): string {
     "RULE: For OS targets (taskbar icons, window buttons): call inspect FIRST and click exact centers — never guess icon positions from the screenshot. For web/in-page targets: aim from the screenshot grid.\n" +
     "RULE: To OPEN an app, launch it directly by name with exec (ex: start chrome) instead of hunting its icon — faster and exact. Click only for targets inside windows.\n" +
     "RULE: Launch each app ONCE per mission: check it is not already open — inspect for windows, tasklist/ps for processes — before launching, and after launching, wait and verify with a screenshot — never launch the same app twice, each launch opens ANOTHER window.\n" +
+    "RULE: Foreground a window AT MOST once per mission: if the app is already open, act inside it (hotkeys, click) or finish \u2014 never foreground the same app twice.\n" +
     "RULE: Prefer deterministic commands over vision: launch apps by name, press hotkeys (ctrl+l, enter, escape), click inspect centers — screenshot only to READ content, VERIFY a result, or AIM at unknown targets. Never capture just to act: inspect centers are exact (aiming error impossible), while each screenshot costs a full slow vision turn.\n" +
     "RULE: To switch browser tabs, prefer key ctrl+tab (next) / ctrl+shift+tab (previous) over clicking tiny tabs — no aiming needed. Reopen a closed tab with ctrl+shift+t.\n" +
     "CRITICAL: Respect STRICTLY the mission scope. Do NOT create additional files, servers, or services unless EXPLICITLY requested.";

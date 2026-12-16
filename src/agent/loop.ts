@@ -344,6 +344,10 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   // Delivery mirror: full summaries given but the mission never ends.
   let substantialTalks = 0;
   let deliveryNoted = false;
+  // Oscillation mirror: alternating between the same 1-2 tools with no
+  // plan progress means the goal state is probably already reached.
+  const recentTools: string[] = [];
+  let oscillationNotedKey = "";
   // Narration echo cut: an identical announcement is shown once (the full
   // thinking is still saved in the turn).
   let lastThoughtFirst = "";
@@ -594,6 +598,25 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         } else if (normOut !== "") {
           recentOutputs.push(normOut);
           if (recentOutputs.length > 6) recentOutputs.shift();
+        }
+        if (toolName !== "finish" && /d\u00e9j\u00e0|already/i.test(thinking + " " + (obs.stdout || ""))) {
+          feedback +=
+            "\nNote: you just said the state is ALREADY reached, yet you acted again. " +
+            "Your method: if the mission goal is truly satisfied, verify it once and call finish \u2014 do not launch, foreground, or re-check it.";
+        }
+        recentTools.push(toolName);
+        if (recentTools.length > 6) recentTools.shift();
+        if (recentTools.length >= 6 && toolName !== "finish") {
+          const distinctTools = [...new Set(recentTools)];
+          const planStalled = session.todos.length === 0 || noProgressTurns >= 6;
+          const oscKey = distinctTools.slice().sort().join(",");
+          if (distinctTools.length <= 2 && planStalled && oscKey !== oscillationNotedKey) {
+            oscillationNotedKey = oscKey;
+            feedback +=
+              "\nNote: your last 6 tools only alternate between " +
+              distinctTools.join(" and ") +
+              " with no plan progress. Your method: the goal state is probably already reached \u2014 verify it once, then report and call finish instead of acting again.";
+          }
         }
         recentSuccess.push(obs.success);
         if (recentSuccess.length > 5) recentSuccess.shift();
