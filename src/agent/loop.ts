@@ -722,7 +722,13 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         // The agent is talking, not acting: show it and continue.
         if ((thinking || "").trim() !== "") {
           const talkText = thinking.trim();
-          if (talkText.length > 200) {
+          if (talkText.endsWith("\u2705") && missionActive) {
+            // The agent declared completion itself: the done marker ends a
+            // finished response by rule, so honor it instead of acting more.
+            log(config, "[DELIVERED] Response ended with done marker, closing as delivered.");
+            session.finish = { status: "done", summary: truncateText(talkText, 4000) };
+            await closeAsFinished();
+          } else if (talkText.length > 200) {
             substantialTalks += 1;
             if (substantialTalks >= 2 && missionActive) {
               // Delivered twice without finishing: the mission is over de facto.

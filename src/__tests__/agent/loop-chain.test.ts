@@ -1623,6 +1623,38 @@ describe("runAgentLoop chaining", () => {
       Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
     }
   });
+
+  it("closes the mission when the answer ends with done", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = {
+        exec: async () => ({ stdout: "ok", stderr: "", exitCode: 0 }),
+      };
+      const events: string[] = [];
+      const inference = scriptedInference([
+        toolTurn("exec", { command: "wmic logicaldisk" }, "Checking."),
+        textTurn("C: 6 Go libres. \u2705"),
+        toolTurn("exec", { command: "wmic logicaldisk again" }, "Rechecking."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m44", "Check storage");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => {
+          events.push(e.type);
+        },
+      });
+      expect(events.filter((t) => t === "tool")).toHaveLength(1);
+      expect(events).toContain("mission-completed");
+    } finally {
+      db.close();
+    }
+  });
 });
 
 describe("isUsefulInspectResult", () => {
