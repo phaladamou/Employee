@@ -1401,6 +1401,36 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("steers pre-capture turns past the first decision", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = {
+        exec: async () => ({ stdout: "chrome.exe", stderr: "", exitCode: 0 }),
+      };
+      const inference = scriptedInference([
+        toolTurn("inspect", {}, "Looking."),
+        toolTurn("exec", { command: "tasklist" }, "Checking."),
+        toolTurn("finish", { status: "done", summary: "On the tab." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m38", "Go to the Gmail tab");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.length).toBeGreaterThan(1);
+      expect(inputs.slice(1).some((i) => i.includes("screenshot only to read unknown content"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
 });
 
 describe("isUsefulInspectResult", () => {

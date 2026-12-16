@@ -64,6 +64,9 @@ export function isUsefulInspectResult(toolName: string, stdout: string, success:
   );
 }
 
+const PRE_CAPTURE_STEER =
+  "\n(Prefer exec, inspect or key from what you already have \\u2014 screenshot only to read unknown content.)";
+
 export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   const { identity, config, db, local, inference, skills, onStateChange, onTurnComplete } = options;
   const emit = options.onEvent;
@@ -670,11 +673,11 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         if (toolName === "screenshot" && obs.success && prevUsefulInspect) {
           feedback +=
             "\nNote: your last inspect already listed exact centers (taskbar first) — click one from that list instead of capturing again. " +
-            "Re-capture only if the target is truly absent from it.";
+            "Re-capture only if the target is truly absent from it \\u2014 for tabs, never capture: cycle or jump by hotkey and read the window title.";
         }
         prevUsefulInspect = isUsefulInspectResult(toolName, obs.stdout || "", obs.success);
         pendingInput = {
-          content: (todos !== "" ? todos + "\n" : "") + "Continue." + feedback,
+          content: (todos !== "" ? todos + "\n" : "") + "Continue." + (shotCount === 0 ? PRE_CAPTURE_STEER : "") + feedback,
           source: "system",
           ...takeImages(),
         };
@@ -710,7 +713,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           break;
         }
         const todos = formatTodos(session.todos);
-        let cont = "Continue.";
+        let cont = "Continue." + (missionActive && shotCount === 0 ? PRE_CAPTURE_STEER : "");
         if (substantialTalks >= 1 && !deliveryNoted) {
           deliveryNoted = true;
           cont +=
