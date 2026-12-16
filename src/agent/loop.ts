@@ -65,7 +65,7 @@ export function isUsefulInspectResult(toolName: string, stdout: string, success:
 }
 
 const PRE_CAPTURE_STEER =
-  "\n(Prefer exec, inspect or key from what you already have \\u2014 screenshot only to read unknown content.)";
+  "\n(Prefer exec, inspect or key from what you already have (exec ~1s, inspect ~20s — only for click coordinates) \\u2014 screenshot only to read unknown content.)";
 
 export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   const { identity, config, db, local, inference, skills, onStateChange, onTurnComplete } = options;
@@ -176,7 +176,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   if (initialMessages.length > 0) {
     const formatted = initialMessages.map((m) => "[Message from " + m.fromAddress + "]: " + m.content).join("\n\n");
     const directive =
-      "\n\n(Reply in the same language as the user. If this needs no action, just answer directly. Only call tools when the user asked for something to be done, checked, found, or verified. If action is needed, open with exec, inspect or key — screenshot only to read unknown content.)";
+      "\n\n(Reply in the same language as the user. If this needs no action, just answer directly. Only call tools when the user asked for something to be done, checked, found, or verified. If action is needed, open with exec, inspect or key (exec is fast, ~1s; inspect is slow, ~20s — only for exact click coordinates) — screenshot only to read unknown content.)";
     const replySystem = buildSystemPrompt({ identity, config, state: db.getAgentState(), db, tools, skills, isFirstRun: false });
     const replyMessages = buildContextMessages(replySystem, recentTurns(), { content: formatted + directive, source: "inbox" });
     let decisionRes: any;

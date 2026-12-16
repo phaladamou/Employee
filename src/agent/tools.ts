@@ -345,6 +345,46 @@ export function parseKeySpec(raw: unknown): ParsedKey {
 }
 
 /** Shell command pressing a key/hotkey in the focused window — pure per platform. */
+export function buildGotoTabCommand(
+  query: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (platform !== "win32") {
+    const os = platform === "darwin" ? "macOS" : platform === "linux" ? "Linux" : "this platform";
+    throw new Error(`goto_tab switches browser tabs via Windows automation — not supported on ${os}. Foreground the browser once, then key ctrl+tab and read window titles instead.`);
+  }
+  const q = query.replace(/'/g, "''");
+  const script = [
+    "Add-Type -AssemblyName System.Windows.Forms",
+    "Add-Type -AssemblyName Microsoft.VisualBasic",
+    "$q = '" + q + "'",
+    "$chromes = @(Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle })",
+    "if ($chromes.Count -eq 0) { 'RESULT: chrome not running.'; exit }",
+    "foreach ($p in $chromes) {",
+    "  if ($p.MainWindowTitle -like ('*' + $q + '*')) {",
+    "    [Microsoft.VisualBasic.Interaction]::AppActivate($p.Id) | Out-Null",
+    "    'RESULT: foregrounded window already on tab: ' + $p.MainWindowTitle",
+    "    exit",
+    "  }",
+    "}",
+    "$w = $chromes | Select-Object -First 1",
+    "[Microsoft.VisualBasic.Interaction]::AppActivate($w.Id) | Out-Null",
+    "Start-Sleep -Milliseconds 400",
+    "$seen = @()",
+    "for ($i = 0; $i -lt 15; $i++) {",
+    "  [System.Windows.Forms.SendKeys]::SendWait('^{TAB}')",
+    "  Start-Sleep -Milliseconds 400",
+    "  $t = (Get-Process -Id $w.Id -ErrorAction SilentlyContinue).MainWindowTitle",
+    "  if (-not $t) { $t = '' }",
+    "  $seen += $t",
+    "  if ($t -like ('*' + $q + '*')) { 'RESULT: now on tab: ' + $t; exit }",
+    "}",
+    "'RESULT: tab not found. Titles seen: ' + ($seen -join ' | ')",
+  ].join("\n");
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  return `powershell -NoProfile -NonInteractive -EncodedCommand ${encoded}`;
+}
+
 export function buildKeyCommand(
   parsed: ParsedKey,
   platform: NodeJS.Platform = process.platform,
@@ -659,6 +699,39 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
           return `ERROR: key failed (${detail || "exit " + res.exitCode}).`;
         }
         return `Pressed ${parsed.spec} in the focused window.`;
+      },
+    },
+    {
+      name: "goto_tab",
+      description:
+        "Go to an already-open browser tab by title in ONE call (Windows): foregrounds the Chrome window already on it, else cycles tabs until the title matches. No screenshot, no inspect needed — opens nothing new.",
+      category: "vm",
+      riskLevel: "safe",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: 'Title substring to find, e.g. "gmail"' },
+        },
+        required: ["query"],
+      },
+      execute: async (args, ctx) => {
+        const query = ((args as Record<string, unknown>).query ?? "") as string;
+        if (query.trim() === "") {
+          return 'ERROR: goto_tab needs a title query, e.g. {"query": "gmail"}.';
+        }
+        let command: string;
+        try {
+          command = buildGotoTabCommand(query);
+        } catch (err) {
+          return `ERROR: ${err instanceof Error ? err.message : String(err)}`;
+        }
+        const res = await ctx.local.exec(command, 30_000);
+        if (res.exitCode !== 0) {
+          const detail = (res.stderr || res.stdout || "").trim().slice(0, 300);
+          return `ERROR: goto_tab failed (${detail || "exit " + res.exitCode}). Fall back: foreground Chrome once, then key ctrl+tab and read window titles.`;
+        }
+        const out = (res.stdout || "").trim().slice(0, 1000);
+        return out !== "" ? out : "goto_tab returned no output — verify with tasklist.";
       },
     },
     {

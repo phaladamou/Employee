@@ -30,6 +30,7 @@ describe("system prompt token diet", () => {
       expect(sys).toContain("ctrl+shift+tab");
       expect(sys).toContain("EXISTING tab");
       expect(sys).toContain("To FIND or SWITCH tabs");
+      expect(sys).toContain("goto_tab(query) FIRST");
       expect(sys).toContain("verify from the OS");
       expect(sys).toContain("never just to confirm");
       expect(sys).not.toContain("VERIFY a result");

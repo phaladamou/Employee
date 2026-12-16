@@ -1431,6 +1431,40 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("reaches a tab in one goto_tab call", async () => {
+    const realPlatform = process.platform;
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    try {
+      const db = createDatabase(tempDbPath());
+      try {
+        const localStub = {
+          exec: async () => ({ stdout: "RESULT: now on tab: Gmail", stderr: "", exitCode: 0 }),
+        };
+        const inference = scriptedInference([
+          toolTurn("goto_tab", { query: "gmail" }, "Going."),
+          toolTurn("finish", { status: "done", summary: "On Gmail." }, "Done."),
+          textTurn("all done"),
+        ]);
+        inbox(db, "m39", "Go to the Gmail tab");
+        await runAgentLoop({
+          identity: testIdentity(),
+          config: testConfig(),
+          db,
+          local: localStub as never,
+          inference,
+          skills: [],
+          onEvent: () => {},
+        });
+        const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+        expect(inputs.some((i) => i.includes("now on tab: Gmail"))).toBe(true);
+      } finally {
+        db.close();
+      }
+    } finally {
+      Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
+    }
+  });
 });
 
 describe("isUsefulInspectResult", () => {
