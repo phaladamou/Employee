@@ -28,6 +28,7 @@ describe("system prompt token diet", () => {
       expect(sys).toContain("Prefer deterministic commands over vision");
       expect(sys).toContain("no screenshot needed");
       expect(sys).toContain("ctrl+shift+tab");
+      expect(sys).toContain("EXISTING tab");
       expect(sys).toContain("verify from the OS");
       expect(sys).toContain("never just to confirm");
       expect(sys).not.toContain("VERIFY a result");

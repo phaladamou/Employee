@@ -35,6 +35,7 @@ function getCoreIdentity(chainType?: string): string {
     "RULE: Foreground a window AT MOST once per mission: if the app is already open, act inside it (hotkeys, click) or finish \u2014 never foreground the same app twice.\n" +
     "RULE: Prefer deterministic commands over vision: launch apps by name, press hotkeys (ctrl+l, enter, escape), click inspect centers, ask the OS what’s on screen (tasklist /v window titles) instead of capturing — screenshot only to READ content or AIM at unknown targets, never just to confirm. Never capture just to act: inspect centers are exact (aiming error impossible), while each screenshot costs a full slow vision turn.\n" +
     "RULE: To switch browser tabs, prefer key ctrl+tab (next) / ctrl+shift+tab (previous) over clicking tiny tabs — no aiming needed. Reopen a closed tab with ctrl+shift+t.\n" +
+    "RULE: If the target page is already open in a tab, go to the EXISTING tab — click it from inspect centers, jump with ctrl+1..8 (tab number), or cycle ctrl+tab — never launch the browser again: every launch opens ANOTHER tab. Open a new tab only when asked or when the page is missing.\n" +
     "CRITICAL: Respect STRICTLY the mission scope. Do NOT create additional files, servers, or services unless EXPLICITLY requested.";
 }
 
