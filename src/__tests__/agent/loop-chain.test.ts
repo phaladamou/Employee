@@ -1624,7 +1624,7 @@ describe("runAgentLoop chaining", () => {
     }
   });
 
-  it("closes the mission when the answer ends with done", async () => {
+  it("mirrors the done marker back without closing", async () => {
     const db = createDatabase(tempDbPath());
     try {
       const localStub = {
@@ -1634,7 +1634,7 @@ describe("runAgentLoop chaining", () => {
       const inference = scriptedInference([
         toolTurn("exec", { command: "wmic logicaldisk" }, "Checking."),
         textTurn("C: 6 Go libres. \u2705"),
-        toolTurn("exec", { command: "wmic logicaldisk again" }, "Rechecking."),
+        toolTurn("finish", { status: "done", summary: "Stored." }, "Finishing."),
         textTurn("all done"),
       ]);
       inbox(db, "m44", "Check storage");
@@ -1649,7 +1649,8 @@ describe("runAgentLoop chaining", () => {
           events.push(e.type);
         },
       });
-      expect(events.filter((t) => t === "tool")).toHaveLength(1);
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("yet the mission stays open"))).toBe(true);
       expect(events).toContain("mission-completed");
     } finally {
       db.close();

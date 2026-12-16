@@ -720,15 +720,16 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         };
       } else {
         // The agent is talking, not acting: show it and continue.
+        let declaredDone = false;
         if ((thinking || "").trim() !== "") {
           const talkText = thinking.trim();
           if (talkText.endsWith("\u2705") && missionActive) {
-            // The agent declared completion itself: the done marker ends a
-            // finished response by rule, so honor it instead of acting more.
-            log(config, "[DELIVERED] Response ended with done marker, closing as delivered.");
-            session.finish = { status: "done", summary: truncateText(talkText, 4000) };
-            await closeAsFinished();
-          } else if (talkText.length > 200) {
+            // The agent declared itself done: reflect it back and let it
+            // conclude — ending the mission stays its own decision.
+            log(config, "[DELIVERED] Response ended with done marker, mirroring back.");
+            declaredDone = true;
+          }
+          if (talkText.length > 200) {
             substantialTalks += 1;
             if (substantialTalks >= 2 && missionActive) {
               // Delivered twice without finishing: the mission is over de facto.
@@ -757,6 +758,11 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         }
         const todos = formatTodos(session.todos);
         let cont = "Continue." + (missionActive && shotCount === 0 ? PRE_CAPTURE_STEER : "");
+        if (declaredDone) {
+          cont +=
+            "\nNote: you ended with \u2705 (mission complete by your own rule) yet the mission stays open. " +
+            "Your method: if it is truly complete, call finish now \u2014 no more tools; if something is missing, say what and do only that.";
+        }
         if (substantialTalks >= 1 && !deliveryNoted) {
           deliveryNoted = true;
           cont +=
