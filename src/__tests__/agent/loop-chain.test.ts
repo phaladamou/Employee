@@ -1587,6 +1587,42 @@ describe("runAgentLoop chaining", () => {
       Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
     }
   });
+
+  it("declares the tab missing after two goto_tab misses", async () => {
+    const realPlatform = process.platform;
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    try {
+      const db = createDatabase(tempDbPath());
+      try {
+        const localStub = {
+          exec: async () => ({ stdout: "RESULT: tab not found for query.", stderr: "", exitCode: 0 }),
+        };
+        const inference = scriptedInference([
+          toolTurn("goto_tab", { query: "gmail" }, "Going."),
+          toolTurn("exec", { command: "tasklist" }, "Checking."),
+          toolTurn("goto_tab", { query: "gmail" }, "Going again."),
+          toolTurn("finish", { status: "done", summary: "Missing." }, "Done."),
+          textTurn("all done"),
+        ]);
+        inbox(db, "m43", "Go to the Gmail tab");
+        await runAgentLoop({
+          identity: testIdentity(),
+          config: testConfig(),
+          db,
+          local: localStub as never,
+          inference,
+          skills: [],
+          onEvent: () => {},
+        });
+        const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+        expect(inputs.some((i) => i.includes("the tab does not exist"))).toBe(true);
+      } finally {
+        db.close();
+      }
+    } finally {
+      Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
+    }
+  });
 });
 
 describe("isUsefulInspectResult", () => {

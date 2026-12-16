@@ -380,7 +380,7 @@ export async function tryCdpGotoTab(query: string, opts?: { port?: number; host?
     const hit = pages.find((t) => (t.title || "").toLowerCase().includes(q) || (t.url || "").toLowerCase().includes(q));
     if (!hit) {
       const known = pages.map((t) => t.title || t.url).join(" || ").slice(0, 500);
-      return `RESULT: tab not found via CDP. Open tabs: ${known || "(none)"}`;
+      return `RESULT: tab not found via CDP. Open tabs: ${known || "(none)"}. If a manual ctrl+tab pass also finds nothing, the tab does not exist — open the page instead of searching again.`;
     }
     const act = await fetch(`http://${host}:${port}/json/activate/${hit.id}`, { method: "PUT", signal: ctrl.signal });
     if (!act.ok) return `RESULT: tab found but CDP activate failed (HTTP ${act.status}).`;
@@ -455,7 +455,7 @@ export function buildGotoTabCommand(
     "  if (($fg -like 'chrome ### *') -and ($fg -like ('*### *' + $q + '*'))) { 'RESULT: now on tab: ' + $fg + ' — verified via window title, no further check needed.'; exit }",
     "  [System.Windows.Forms.SendKeys]::Send('{ESC}')",
     "}",
-    "'RESULT: tab not found for query. Windows: ' + $wins",
+    "'RESULT: tab not found for query. Windows: ' + $wins + ' If a manual ctrl+tab pass also finds nothing, the tab does not exist — open the page instead of searching again.'",
   ].join("\n");
   const encoded = Buffer.from(script, "utf16le").toString("base64");
   return `powershell -NoProfile -NonInteractive -EncodedCommand ${encoded}`;

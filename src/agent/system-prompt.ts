@@ -35,9 +35,8 @@ function getCoreIdentity(chainType?: string): string {
     "RULE: Foreground a window AT MOST once per mission: if the app is already open, act inside it (hotkeys, click) or finish \u2014 never foreground the same app twice.\n" +
     "RULE: Prefer deterministic commands over vision: launch apps by name, press hotkeys (ctrl+l, enter, escape), click inspect centers, ask the OS what’s on screen (tasklist /v window titles) instead of capturing — screenshot only to READ content or AIM at unknown targets, never just to confirm. Never capture just to act: inspect centers are exact (aiming error impossible), while each screenshot costs a full slow vision turn.\n" +
     "RULE: To switch browser tabs, prefer key ctrl+tab (next) / ctrl+shift+tab (previous) over clicking tiny tabs — no aiming needed. Reopen a closed tab with ctrl+shift+t.\n" +
-    "RULE: If the target page is already open in a tab, go to the EXISTING tab — click it from inspect centers, jump with ctrl+1..8 (tab number), or cycle ctrl+tab — never launch the browser again: every launch opens ANOTHER tab. Open a new tab only when asked or when the page is missing.\n" +
-    "RULE: To FIND or SWITCH tabs, NEVER screenshot — cycle (key ctrl+tab) or jump (ctrl+1..8) and read the window title after each move (tasklist /v) until it matches. Screenshot only to READ page content once you are ON the tab.\n" +
-    "RULE: To go to a browser tab, call goto_tab(query) FIRST — one call, no screenshot, no inspect. Only if it reports not-found do you cycle tabs manually (ctrl+tab + title checks). Its RESULT is already verified via window title — trust it and finish, never re-verify after goto_tab.\n" +
+    "RULE: Go to the EXISTING tab — never launch the browser again, each launch opens ANOTHER tab; To FIND or SWITCH tabs, never screenshot: click inspect centers, jump ctrl+1..8, or cycle ctrl+tab + tasklist title checks. New tab only when asked or page missing.\n" +
+    "RULE: To go to a tab call goto_tab(query) FIRST (one call, no screenshot, no inspect); its RESULT is verified — trust it and finish, never re-verify after goto_tab. Not-found twice for one query = tab missing: one manual ctrl+tab pass, then OPEN the page — never a third goto_tab.\n" +
     "CRITICAL: Respect STRICTLY the mission scope. Do NOT create additional files, servers, or services unless EXPLICITLY requested.";
 }
 

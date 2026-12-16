@@ -15,6 +15,19 @@ describe("environment profile capabilities", () => {
     }
   });
 
+  it("bans Unix tools explicitly on Windows", () => {
+    const text = formatEnvironmentProfile({
+      os: "Windows",
+      shell: "cmd.exe",
+      workingDirectory: "C:\\work",
+      capabilities: ["command execution"],
+      unavailable: ["Unix tools (ls, grep, head, tail, cat, find, timeout, …) — cmd/PowerShell equivalents only on Windows"],
+      homeDirectory: "C:\\Users\\me",
+    });
+    expect(text).toContain("cmd/PowerShell equivalents only");
+    expect(text).toContain("head");
+  });
+
   it("names the missing key when unkeyed", () => {
     const saved = process.env.TAVILY_API_KEY;
     delete process.env.TAVILY_API_KEY;

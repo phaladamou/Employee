@@ -335,6 +335,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let prevToolName = "";
   let prevToolOk = false;
   let prevToolOut = "";
+  const gotoMissByQuery = new Map<string, number>();
   let prevUsefulInspect = false;
   const takeImages = (): { images: string[] } | Record<string, never> => {
     if (shotPending && lastShot !== undefined) {
@@ -644,6 +645,16 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           feedback +=
             "\nNote: goto_tab already verified this via window title. " +
             "Your method: trust its RESULT and call finish — do not re-check with tasklist.";
+        }
+        if (toolName === "goto_tab" && obs.success && /tab not found/i.test(obs.stdout || "")) {
+          const missQuery = String(callArgs.query ?? "").slice(0, 60) || "(empty)";
+          const misses = (gotoMissByQuery.get(missQuery) || 0) + 1;
+          gotoMissByQuery.set(missQuery, misses);
+          if (misses >= 2) {
+            feedback +=
+              "\nNote: goto_tab missed \"" + missQuery + "\" twice: the tab does not exist. " +
+              "Your method: one manual ctrl+tab pass, then OPEN the page if still absent — never goto_tab it again.";
+          }
         }
         recentSuccess.push(obs.success);
         if (recentSuccess.length > 5) recentSuccess.shift();

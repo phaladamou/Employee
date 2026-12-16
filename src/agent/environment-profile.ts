@@ -42,7 +42,7 @@ export function detectEnvironment(): EnvironmentProfile {
   if (platform !== "win32") {
     unavailable.push("Windows commands (dir, find)");
   } else {
-    unavailable.push("Unix commands (pwd, ls, grep)");
+    unavailable.push("Unix tools (ls, grep, head, tail, cat, find, timeout, …) — cmd/PowerShell equivalents only on Windows");
   }
 
   return {

@@ -35,6 +35,7 @@ describe("goto_tab command", () => {
     expect(plain).toContain("chrome not running");
     expect(plain).toContain("Windows refused");
     expect(plain).toContain("Windows: ");
+    expect(plain).toContain("open the page instead of searching again");
     expect(plain).not.toContain("SendWait");
     expect(plain).not.toContain("^{TAB}");
   });
@@ -157,6 +158,7 @@ describe("cdp tab targeting", () => {
       const out = await tryCdpGotoTab("gmail", { port: cdp.port });
       expect(out).toContain("tab not found via CDP");
       expect(out).toContain("News");
+      expect(out).toContain("open the page instead of searching again");
       expect(cdp.activated).toEqual([]);
     } finally {
       await cdp.close();
