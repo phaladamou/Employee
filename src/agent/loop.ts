@@ -328,6 +328,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let failedHadShot = false;
   let shotCount = 0;
   let shotChurnNoted = false;
+  let shotOsNoted = false;
   let prevUsefulInspect = false;
   const takeImages = (): { images: string[] } | Record<string, never> => {
     if (shotPending && lastShot !== undefined) {
@@ -637,6 +638,11 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         }
         const todos = formatTodos(session.todos);
         if (toolName === "screenshot" && obs.success) {
+          if (!shotOsNoted) {
+            shotOsNoted = true;
+            feedback +=
+              "\nNote: capture taken \u2014 before any NEXT one, ask the OS what's on screen (tasklist /v window titles = free, instant) instead of capturing to confirm. Screenshot only to READ content or AIM.";
+          }
           const shotPath = /Screenshot saved: (\S+)/.exec(obs.stdout || "")?.[1];
           const dataUrl = shotPath !== undefined ? imageDataUrl(shotPath) : undefined;
           if (dataUrl !== undefined) {

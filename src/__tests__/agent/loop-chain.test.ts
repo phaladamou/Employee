@@ -1367,6 +1367,40 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("reminds OS-first verify after the first capture", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const tinyPng = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      );
+      const localStub = {
+        exec: async () => ({ stdout: "ok", stderr: "", exitCode: 0 }),
+        screenshot: async () => tinyPng,
+      };
+      const inference = scriptedInference([
+        toolTurn("screenshot", {}, "Looking."),
+        toolTurn("screenshot", {}, "Verifying."),
+        toolTurn("finish", { status: "done", summary: "Seen." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m37", "Check the screen");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("ask the OS what's on screen"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
 });
 
 describe("isUsefulInspectResult", () => {
