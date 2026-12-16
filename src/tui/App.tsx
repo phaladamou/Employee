@@ -4,7 +4,7 @@ import TextInput from "ink-text-input";
 
 import type { AgentLoopEvent, TodoItem } from "../agent/loop-events.js";
 import { openMessageImages, resolveMessageImages } from "./image.js";
-import { eventToLines, makeLine, type ChatLine } from "./lines.js";
+import { eventToLines, makeLine, previewLines, type ChatLine } from "./lines.js";
 import { parseInlineMarkdown, parseTableBlock, splitPaths, tableWidths, truncateCell, type MdTable } from "./markdown.js";
 
 export interface TuiRunner {
@@ -78,7 +78,7 @@ function shortArgs(args: Record<string, unknown>): string {
 }
 
 /** A finished step collapses to one dim line; only the running step is expanded. */
-function StepView({ step }: { step: StepBlock }): React.JSX.Element {
+function StepView({ step, verbose }: { step: StepBlock; verbose: boolean }): React.JSX.Element {
   const [blinkOn, setBlinkOn] = useState(true);
   useEffect(() => {
     if (step.status !== "running") return;
@@ -97,14 +97,47 @@ function StepView({ step }: { step: StepBlock }): React.JSX.Element {
     );
   }
   if (step.status === "fail") {
+    if (!verbose) {
+      return (
+        <Text>
+          <Text color="red">◆ </Text>
+          <Text dimColor>✗ {step.tool} · {step.durationMs}ms</Text>
+        </Text>
+      );
+    }
+    const prev = previewLines(step.output, 10);
     return (
-      <Text>
-        <Text color="red">◆ </Text>
-        <Text dimColor>✗ {step.tool} · {step.durationMs}ms</Text>
-      </Text>
+      <Box flexDirection="column">
+        <Text>
+          <Text color="red">◆ </Text>
+          <Text dimColor>✗ {step.tool} · {step.durationMs}ms</Text>
+        </Text>
+        {prev.lines.map((l, i) => (
+          <Text key={i} dimColor>
+            {"  "}
+            {l}
+          </Text>
+        ))}
+        {prev.truncated ? <Text dimColor> {"  "}…</Text> : null}
+      </Box>
     );
   }
-  return <Text color="green">◆ ✓ {step.tool} · {step.durationMs}ms</Text>;
+  if (!verbose) {
+    return <Text color="green">◆ ✓ {step.tool} · {step.durationMs}ms</Text>;
+  }
+  const prev = previewLines(step.output, 6);
+  return (
+    <Box flexDirection="column">
+      <Text color="green">◆ ✓ {step.tool} · {step.durationMs}ms</Text>
+      {prev.lines.map((l, i) => (
+        <Text key={i} dimColor>
+          {"  "}
+          {l}
+        </Text>
+      ))}
+      {prev.truncated ? <Text dimColor> {"  "}…</Text> : null}
+    </Box>
+  );
 }
 
 type RichBlock =
@@ -659,7 +692,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
               paddingX={1}
               marginBottom={1}
             >
-              <StepView step={block} />
+              <StepView step={block} verbose={verbose} />
             </Box>
           ) : (
             <Box
@@ -685,7 +718,7 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
         )}
         {liveStep && (
           <Box>
-            <StepView step={liveStep} />
+            <StepView step={liveStep} verbose={verbose} />
           </Box>
         )}
         {liveTodos.length > 0 && (

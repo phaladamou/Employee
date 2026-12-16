@@ -29,6 +29,16 @@ function shortArgs(args: Record<string, unknown>): string {
   return text.length > 160 ? `${text.slice(0, 160)}…` : text;
 }
 
+/** First non-empty lines of a tool output for display (pure, tested). */
+export function previewLines(text: string, maxLines: number, maxChars = 140): { lines: string[]; truncated: boolean } {
+  const all = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l !== "");
+  const lines = all.slice(0, maxLines).map((l) => (l.length > maxChars ? l.slice(0, maxChars) + "…" : l));
+  return { lines, truncated: all.length > maxLines };
+}
+
 /** Map one loop event to zero or more chat lines (pure, tested). */
 export function eventToLines(event: AgentLoopEvent): ChatLine[] {
   switch (event.type) {

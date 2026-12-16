@@ -345,6 +345,74 @@ export function parseKeySpec(raw: unknown): ParsedKey {
 }
 
 /** Shell command pressing a key/hotkey in the focused window — pure per platform. */
+const PS_FG_PRELUDE = [
+  'Add-Type @"',
+  "using System;",
+  "using System.Runtime.InteropServices;",
+  "public class EmpFG {",
+  '  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
+  '  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);',
+  "}",
+  '"@',
+  "function Fg-Title { $h = [EmpFG]::GetForegroundWindow(); $p = [uint32]0; [void][EmpFG]::GetWindowThreadProcessId($h, [ref]$p); $g = Get-Process -Id $p -ErrorAction SilentlyContinue; if ($g) { return $g.ProcessName + ' ### ' + $g.MainWindowTitle } else { return '' } }",
+  "function Activate($id) { $ok = $false; for ($a = 0; $a -lt 3 -and -not $ok; $a++) { $ok = [Microsoft.VisualBasic.Interaction]::AppActivate($id); if (-not $ok) { Start-Sleep -Milliseconds 200 } }; return $ok }",
+];
+
+export interface CdpTab {
+  id: string;
+  title: string;
+  url: string;
+  type: string;
+}
+
+/** Exact tab targeting over the Chrome DevTools Protocol (plain HTTP, any OS). Returns null when CDP is unreachable (Chrome needs --remote-debugging-port=9222). */
+export async function tryCdpGotoTab(query: string, opts?: { port?: number; host?: string }): Promise<string | null> {
+  const port = opts?.port ?? (Number(process.env.EMPLOYEE_CDP_PORT ?? 9222) || 9222);
+  const host = opts?.host ?? "127.0.0.1";
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2000);
+  try {
+    const res = await fetch(`http://${host}:${port}/json/list`, { signal: ctrl.signal });
+    if (!res.ok) return null;
+    const tabs = (await res.json()) as CdpTab[];
+    const pages = tabs.filter((t) => t.type === "page");
+    const q = query.toLowerCase();
+    const hit = pages.find((t) => (t.title || "").toLowerCase().includes(q) || (t.url || "").toLowerCase().includes(q));
+    if (!hit) {
+      const known = pages.map((t) => t.title || t.url).join(" || ").slice(0, 500);
+      return `RESULT: tab not found via CDP. Open tabs: ${known || "(none)"}`;
+    }
+    const act = await fetch(`http://${host}:${port}/json/activate/${hit.id}`, { method: "PUT", signal: ctrl.signal });
+    if (!act.ok) return `RESULT: tab found but CDP activate failed (HTTP ${act.status}).`;
+    return `RESULT: now on tab: ${hit.title || hit.url} — activated via CDP, no further check needed.`;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function buildChromeFrontCommand(platform: NodeJS.Platform = process.platform): string {
+  if (platform !== "win32") {
+    throw new Error("window foreground check needs Windows automation.");
+  }
+  const script = [
+    "Add-Type -AssemblyName Microsoft.VisualBasic",
+    ...PS_FG_PRELUDE,
+    "$chromes = @(Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle })",
+    "if ($chromes.Count -eq 0) { 'RESULT: chrome not running.'; exit }",
+    "$fg = Fg-Title",
+    "if ($fg -like 'chrome ### *') { 'RESULT: chrome already in front: ' + $fg; exit }",
+    "$t = $chromes | Select-Object -First 1",
+    "Activate $t.Id | Out-Null",
+    "$fg = Fg-Title",
+    "if ($fg -like 'chrome ### *') { 'RESULT: chrome foregrounded: ' + $fg; exit }",
+    "'RESULT: could not bring Chrome to front (Windows refused).'",
+  ].join("\n");
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  return `powershell -NoProfile -NonInteractive -EncodedCommand ${encoded}`;
+}
+
 export function buildGotoTabCommand(
   query: string,
   platform: NodeJS.Platform = process.platform,
@@ -362,16 +430,7 @@ export function buildGotoTabCommand(
     "$typed = '" + typed + "'",
     "$chromes = @(Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle })",
     "if ($chromes.Count -eq 0) { 'RESULT: chrome not running.'; exit }",
-    "Add-Type @\"",
-    "using System;",
-    "using System.Runtime.InteropServices;",
-    "public class EmpFG {",
-    "  [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow();",
-    "  [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);",
-    "}",
-    "\"@",
-    "function Fg-Title { $h = [EmpFG]::GetForegroundWindow(); $p = [uint32]0; [void][EmpFG]::GetWindowThreadProcessId($h, [ref]$p); $g = Get-Process -Id $p -ErrorAction SilentlyContinue; if ($g) { return $g.ProcessName + ' ### ' + $g.MainWindowTitle } else { return '' } }",
-    "function Activate($id) { $ok = $false; for ($a = 0; $a -lt 3 -and -not $ok; $a++) { $ok = [Microsoft.VisualBasic.Interaction]::AppActivate($id); if (-not $ok) { Start-Sleep -Milliseconds 200 } }; return $ok }",
+    ...PS_FG_PRELUDE,
     "$fg = Fg-Title",
     "if (($fg -like 'chrome ### *') -and ($fg -like ('*### *' + $q + '*'))) { 'RESULT: already on tab in the foreground window: ' + $fg + ' — verified, no further check needed.'; exit }",
     "$match = $chromes | Where-Object { $_.MainWindowTitle -like ('*' + $q + '*') } | Select-Object -First 1",
@@ -721,7 +780,7 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
     {
       name: "goto_tab",
       description:
-        "Go to an already-open browser tab by title in ONE call (Windows): instant when already in front, else foregrounds the window on it or jumps via tab search. No screenshot, no inspect needed — opens nothing new.",
+        "Go to an already-open browser tab by title in ONE call: exact via Chrome DevTools Protocol when available (Windows: OS fallback otherwise). Opens nothing new — no screenshot, no inspect.",
       category: "vm",
       riskLevel: "safe",
       parameters: {
@@ -736,19 +795,34 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
         if (query.trim() === "") {
           return 'ERROR: goto_tab needs a title query, e.g. {"query": "gmail"}.';
         }
+        // Precise path first: CDP activates the exact tab over plain HTTP.
+        const cdp = await tryCdpGotoTab(query);
+        if (cdp !== null) {
+          if (!cdp.startsWith("RESULT: now on tab") || process.platform !== "win32") return cdp;
+          // Tab is exact; make sure its window is visible too (observe only, no typing).
+          const front = await ctx.local.exec(buildChromeFrontCommand(), 90_000);
+          const state = (front.stdout || "").trim().slice(0, 300);
+          if (/already in front|foregrounded/.test(state)) return cdp + " Window: " + state;
+          return cdp + " BUT the Chrome window is not visible (" + (state || "foreground check failed") + ") — tell the user to click the Chrome window.";
+        }
+        // No CDP: Windows falls back to OS automation, other platforms stop honestly.
+        if (process.platform !== "win32") {
+          return "ERROR: goto_tab needs Chrome with --remote-debugging-port=9222 on this platform (unreachable). Start Chrome with that flag, or run on Windows for the OS fallback.";
+        }
         let command: string;
         try {
           command = buildGotoTabCommand(query);
         } catch (err) {
           return `ERROR: ${err instanceof Error ? err.message : String(err)}`;
         }
-        const res = await ctx.local.exec(command, 30_000);
+        const res = await ctx.local.exec(command, 90_000);
         if (res.exitCode !== 0) {
           const detail = (res.stderr || res.stdout || "").trim().slice(0, 300);
-          return `ERROR: goto_tab failed (${detail || "exit " + res.exitCode}). Fall back: foreground Chrome once, then key ctrl+tab and read window titles.`;
+          return `ERROR: goto_tab failed (${detail || "exit " + res.exitCode}). CDP was also unreachable (Chrome needs --remote-debugging-port=9222). Fall back: foreground Chrome once, then key ctrl+tab and read window titles.`;
         }
         const out = (res.stdout || "").trim().slice(0, 1000);
-        return out !== "" ? out : "goto_tab returned no output — verify with tasklist.";
+        const hint = "\n(CDP unavailable — Chrome needs --remote-debugging-port=9222 for precise targeting.)";
+        return (out !== "" ? out : "goto_tab returned no output — verify with tasklist.") + hint;
       },
     },
     {

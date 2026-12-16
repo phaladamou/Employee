@@ -60,6 +60,39 @@ describe("TUI App", () => {
     unmount();
   });
 
+  it("hides step outputs by default, reveals them when verbose", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("Go tab");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    runner.calls[0].onEvent({ type: "tool", name: "exec", args: { command: "ls" } });
+    runner.calls[0].onEvent({ type: "observation", tool: "exec", success: true, output: "hidden line", durationMs: 5 });
+    await tick();
+    expect(lastFrame() ?? "").not.toContain("hidden line");
+    stdin.write("\x16"); // Ctrl+V: verbose applies to new steps (history is append-only)
+    await tick();
+    runner.calls[0].onEvent({ type: "tool", name: "goto_tab", args: { query: "gmail" } });
+    runner.calls[0].onEvent({
+      type: "observation",
+      tool: "goto_tab",
+      success: true,
+      output: "RESULT: now on tab: Gmail",
+      durationMs: 41,
+    });
+    runner.calls[0].onEvent({ type: "tool", name: "exec", args: { command: "bad" } });
+    runner.calls[0].onEvent({ type: "observation", tool: "exec", success: false, output: "boom failed", durationMs: 3 });
+    await tick();
+    const frame = lastFrame() ?? "";
+    expect(frame).not.toContain("hidden line");
+    expect(frame).toContain("now on tab: Gmail");
+    expect(frame).toContain("boom failed");
+    unmount();
+  });
+
   it("flushes streamed decision text to history on mission-start", async () => {
     const runner = makeRunner();
     const { lastFrame, stdin, unmount } = render(

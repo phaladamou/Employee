@@ -71,6 +71,9 @@ function inbox(db: { insertInboxMessage: (m: Record<string, string>) => void }, 
   });
 }
 
+// Loop tests run with CDP off: goto_tab takes the OS fallback.
+process.env.EMPLOYEE_CDP_PORT = "1";
+
 describe("runAgentLoop chaining", () => {
   afterEach(() => {
     try {

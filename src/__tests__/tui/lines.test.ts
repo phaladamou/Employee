@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { eventToLines } from "../../tui/lines.js";
+import { eventToLines, previewLines } from "../../tui/lines.js";
 
 describe("eventToLines", () => {
   it("renders mission start with tasks", () => {
@@ -43,5 +43,18 @@ describe("eventToLines", () => {
   it("emits no lines for state and suggestions", () => {
     expect(eventToLines({ type: "state", state: "running" })).toEqual([]);
     expect(eventToLines({ type: "suggestions", items: ["a"] })).toEqual([]);
+  });
+});
+
+describe("previewLines", () => {
+  it("keeps the first lines and slices long ones", () => {
+    expect(previewLines("a\n\nb\nc", 2)).toEqual({ lines: ["a", "b"], truncated: true });
+    expect(previewLines("short", 2)).toEqual({ lines: ["short"], truncated: false });
+    expect(previewLines("", 2)).toEqual({ lines: [], truncated: false });
+    const long = "x".repeat(200);
+    const one = previewLines(long, 2);
+    expect(one.lines[0].length).toBeLessThan(200);
+    expect(one.lines[0].endsWith("…")).toBe(true);
+    expect(one.truncated).toBe(false);
   });
 });
