@@ -55,6 +55,24 @@ function formatTodos(todos: Array<{ content: string; status: string }>): string 
 }
 
 /** True when a tool turn produced a usable inspect list (excludes ERROR strings). */
+const EXEC_STOPWORDS = new Set(
+  "the and for with from into that this then than when what where which while exec cmd command powershell object select format table list brief full show".split(
+    " ",
+  ),
+);
+
+/** Distinctive tokens of a shell command: the same question asked twice shares them. */
+export function execSig(cmd: string): string[] {
+  return [
+    ...new Set(
+      cmd
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((t) => t.length > 3 && !EXEC_STOPWORDS.has(t)),
+    ),
+  ].sort();
+}
+
 export function isUsefulInspectResult(toolName: string, stdout: string, success: boolean): boolean {
   return (
     toolName === "inspect" &&
@@ -317,6 +335,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   // Echo mirror: normalized recent outputs; re-seeing one means no new info.
   const recentOutputs: string[] = [];
   const recentShapes: string[] = [];
+  const execSigSets: string[][] = [];
   // Churn mirror: set_plan rewrites without anything getting finished.
   let setPlanCalls = 0;
   let completedAtLastSetPlan = 0;
@@ -356,7 +375,6 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   const recentSuccess: boolean[] = [];
   // Delivery mirror: full summaries given but the mission never ends.
   let substantialTalks = 0;
-  let deliveryNoted = false;
   // Oscillation mirror: alternating between the same 1-2 tools with no
   // plan progress means the goal state is probably already reached.
   const recentTools: string[] = [];
@@ -629,6 +647,30 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           recentShapes.push(shapeOut);
           if (recentShapes.length > 6) recentShapes.shift();
         }
+        if (toolName === "exec" && obs.success) {
+          const sig = execSig(String(callArgs.command ?? ""));
+          if (sig.length > 0) {
+            let asked = 1;
+            let shared: string[] = [];
+            for (const prior of execSigSets) {
+              const common = sig.filter((t) => prior.includes(t));
+              if (common.length >= 2 || (common.length === sig.length && common.length === prior.length)) {
+                asked += 1;
+                shared = common;
+              }
+            }
+            execSigSets.push(sig);
+            if (execSigSets.length > 20) execSigSets.shift();
+            if (asked >= 2) {
+              feedback +=
+                "\nNote: same question as above (" +
+                shared.join(", ") +
+                "): check #" +
+                asked +
+                ". Your method: one check per question is enough; deliver what you have or call finish.";
+            }
+          }
+        }
         if (toolName !== "finish" && /d\u00e9j\u00e0|already/i.test(thinking + " " + (obs.stdout || ""))) {
           feedback +=
             "\nNote: you just said the state is ALREADY reached, yet you acted again. " +
@@ -679,8 +721,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         }
         recentSuccess.push(obs.success);
         if (recentSuccess.length > 5) recentSuccess.shift();
-        if (substantialTalks >= 1 && !deliveryNoted) {
-          deliveryNoted = true;
+        if (substantialTalks >= 1) {
           feedback +=
             "\nNote: you already delivered a full answer above. " +
             "Your method: if it was complete, call finish now \u2014 stop acting.";
@@ -784,8 +825,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
             "\nNote: you ended with \u2705 (mission complete by your own rule) yet the mission stays open. " +
             "Your method: if it is truly complete, call finish now \u2014 no more tools; if something is missing, say what and do only that.";
         }
-        if (substantialTalks >= 1 && !deliveryNoted) {
-          deliveryNoted = true;
+        if (substantialTalks >= 1) {
           cont +=
             "\nNote: you already delivered a full answer above. " +
             "Your method: if it was complete, call finish now \u2014 do not repeat it.";

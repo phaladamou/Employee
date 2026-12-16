@@ -1793,6 +1793,36 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("mirrors the same question across different formats", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const outs = ["Caption FreeSpace Size\nC: 1 2", "Caption=C:\nFreeSpace=1"];
+      const localStub = {
+        exec: async () => ({ stdout: outs.shift() ?? "done", stderr: "", exitCode: 0 }),
+      };
+      const inference = scriptedInference([
+        toolTurn("exec", { command: "wmic logicaldisk get FreeSpace,Size" }, "Checking."),
+        toolTurn("exec", { command: "wmic logicaldisk list brief" }, "Rechecking."),
+        toolTurn("finish", { status: "done", summary: "Stored." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m49", "Check storage");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("same question as above"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
 });
 
 describe("isUsefulInspectResult", () => {
