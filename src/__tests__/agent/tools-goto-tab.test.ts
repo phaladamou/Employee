@@ -18,22 +18,27 @@ describe("goto_tab command", () => {
   it("jumps straight via tab search on Windows", () => {
     const plain = decodePowershell(buildGotoTabCommand("gmail", "win32"));
     expect(plain).toContain("$q = 'gmail'");
+    expect(plain).toContain("$typed = 'gmail'");
     expect(plain).toContain("MainWindowTitle");
+    expect(plain).toContain("GetForegroundWindow");
+    expect(plain).toContain("function Fg-Title");
+    expect(plain).toContain("already on tab in the foreground window");
     expect(plain).toContain("AppActivate");
     expect(plain).toContain("Send('^+a')");
-    expect(plain).toContain("Send('gmail')");
+    expect(plain).toContain("Send($typed)");
     expect(plain).toContain("Send('{ENTER}')");
     expect(plain).toContain("now on tab");
     expect(plain).toContain("no further check needed");
     expect(plain).toContain("chrome not running");
     expect(plain).toContain("Windows refused");
+    expect(plain).toContain("Windows: ");
     expect(plain).not.toContain("SendWait");
     expect(plain).not.toContain("^{TAB}");
   });
 
   it("escapes quotes and SendKeys specials in the query", () => {
     expect(decodePowershell(buildGotoTabCommand("l'onglet", "win32"))).toContain("$q = 'l''onglet'");
-    expect(decodePowershell(buildGotoTabCommand("c++", "win32"))).toContain("Send('c{+}{+}')");
+    expect(decodePowershell(buildGotoTabCommand("c++", "win32"))).toContain("$typed = 'c{+}{+}'");
   });
 
   it("refuses non-Windows with guidance", () => {

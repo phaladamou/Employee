@@ -355,6 +355,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   // plan progress means the goal state is probably already reached.
   const recentTools: string[] = [];
   let oscillationNotedKey = "";
+  let cycleNotedKey = "";
   // Narration echo cut: an identical announcement is shown once (the full
   // thinking is still saved in the turn).
   let lastThoughtFirst = "";
@@ -623,6 +624,14 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
               "\nNote: your last 6 tools only alternate between " +
               distinctTools.join(" and ") +
               " with no plan progress. Your method: the goal state is probably already reached \u2014 verify it once, then report and call finish instead of acting again.";
+          }
+          const cycKey = recentTools.slice(0, 3).join(",");
+          if (recentTools.slice(3, 6).join(",") === cycKey && planStalled && cycKey !== cycleNotedKey) {
+            cycleNotedKey = cycKey;
+            feedback +=
+              "\nNote: you are repeating the same tool cycle (" +
+              recentTools.slice(0, 3).join(" > ") +
+              ") with no plan progress. Your method: this loop answers nothing new — verify the goal state once, then call finish or change approach entirely.";
           }
         }
         if (

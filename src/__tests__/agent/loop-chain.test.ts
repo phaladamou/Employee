@@ -1541,6 +1541,49 @@ describe("runAgentLoop chaining", () => {
       Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
     }
   });
+
+  it("mirrors a 3-tool cycle with distinct outputs", async () => {
+    const realPlatform = process.platform;
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    try {
+      const db = createDatabase(tempDbPath());
+      try {
+        let n = 0;
+        const localStub = {
+          exec: async () => {
+            n += 1;
+            return { stdout: "fresh output " + n, stderr: "", exitCode: 0 };
+          },
+        };
+        const inference = scriptedInference([
+          toolTurn("goto_tab", { query: "gmail" }, "Going."),
+          toolTurn("inspect", {}, "Looking."),
+          toolTurn("exec", { command: "tasklist" }, "Checking."),
+          toolTurn("goto_tab", { query: "gmail" }, "Going."),
+          toolTurn("inspect", {}, "Looking."),
+          toolTurn("exec", { command: "echo again" }, "Checking."),
+          toolTurn("finish", { status: "done", summary: "On Gmail." }, "Done."),
+          textTurn("all done"),
+        ]);
+        inbox(db, "m42", "Go to the Gmail tab");
+        await runAgentLoop({
+          identity: testIdentity(),
+          config: testConfig(),
+          db,
+          local: localStub as never,
+          inference,
+          skills: [],
+          onEvent: () => {},
+        });
+        const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+        expect(inputs.some((i) => i.includes("repeating the same tool cycle"))).toBe(true);
+      } finally {
+        db.close();
+      }
+    } finally {
+      Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
+    }
+  });
 });
 
 describe("isUsefulInspectResult", () => {
