@@ -1656,6 +1656,143 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("mirrors same-shaped outputs with drifted numbers", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const outs = ["FreeSpace=6470029312 Size=208920006656", "FreeSpace=6467833856 Size=208920006656"];
+      const localStub = {
+        exec: async () => ({ stdout: outs.shift() ?? "done", stderr: "", exitCode: 0 }),
+      };
+      const inference = scriptedInference([
+        toolTurn("exec", { command: "wmic logicaldisk get FreeSpace,Size" }, "Checking."),
+        toolTurn("exec", { command: "wmic logicaldisk list brief" }, "Rechecking."),
+        toolTurn("finish", { status: "done", summary: "Stored." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m45", "Check storage");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("only numbers differ"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("stays silent on same-tool repeats", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = {
+        exec: async () => ({ stdout: "ok", stderr: "", exitCode: 0 }),
+      };
+      const thoughts: string[] = [];
+      const inference = scriptedInference([
+        toolTurn("exec", { command: "a" }, "Checking storage."),
+        toolTurn("exec", { command: "b" }, "Rechecking storage."),
+        toolTurn("finish", { status: "done", summary: "Stored." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m46", "Check storage");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: (e) => {
+          if (e.type === "thought") thoughts.push(e.text);
+        },
+      });
+      expect(thoughts).toHaveLength(2);
+      expect(thoughts[0]).toContain("Checking storage.");
+      expect(thoughts[1]).toContain("Done.");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("announces again when the tool changes", async () => {
+    const realPlatform = process.platform;
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    try {
+      const db = createDatabase(tempDbPath());
+      try {
+        const localStub = {
+          exec: async () => ({ stdout: "ok", stderr: "", exitCode: 0 }),
+        };
+        const thoughts: string[] = [];
+        const inference = scriptedInference([
+          toolTurn("exec", { command: "tasklist" }, "Checking processes."),
+          toolTurn("inspect", {}, "Looking at windows."),
+          toolTurn("finish", { status: "done", summary: "Seen." }, "Done."),
+          textTurn("all done"),
+        ]);
+        inbox(db, "m47", "Look around");
+        await runAgentLoop({
+          identity: testIdentity(),
+          config: testConfig(),
+          db,
+          local: localStub as never,
+          inference,
+          skills: [],
+          onEvent: (e) => {
+            if (e.type === "thought") thoughts.push(e.text);
+          },
+        });
+        expect(thoughts.map((t) => t.split("\n")[0])).toEqual(["Checking processes.", "Looking at windows.", "Done."]);
+      } finally {
+        db.close();
+      }
+    } finally {
+      Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
+    }
+  });
+
+  it("skips the thought already streamed as the first decision", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = {
+        exec: async () => ({ stdout: "ok", stderr: "", exitCode: 0 }),
+      };
+      const thoughts: string[] = [];
+      const deltas: string[] = [];
+      const base = scriptedInference([toolTurn("finish", { status: "done", summary: "On it." }, "Done.")]);
+      const streaming = {
+        ...base,
+        chatStream: (async (_m: unknown, _o: unknown, onDelta: (d: string) => void) => {
+          onDelta("Going ");
+          onDelta("to Gmail.");
+          return toolTurn("exec", { command: "tasklist" }, "Going to Gmail.");
+        }) as never,
+      };
+      inbox(db, "m48", "Go to Gmail");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference: streaming,
+        skills: [],
+        onEvent: (e) => {
+          if (e.type === "thought") thoughts.push(e.text);
+          if (e.type === "message-delta") deltas.push(e.delta);
+        },
+      });
+      expect(deltas.join("")).toBe("Going to Gmail.");
+      expect(thoughts.some((t) => t.includes("Going to Gmail"))).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
 });
 
 describe("isUsefulInspectResult", () => {

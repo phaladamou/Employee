@@ -93,6 +93,44 @@ describe("TUI App", () => {
     unmount();
   });
 
+  it("keeps ctrl+v out of the input and still toggles verbose", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("ab");
+    await tick();
+    stdin.write("\x16"); // Ctrl+V
+    await tick();
+    await tick();
+    expect(lastFrame() ?? "").toContain("\u276f ab");
+    expect(lastFrame() ?? "").not.toContain("\u276f abv");
+    stdin.write("\r");
+    await tick();
+    runner.calls[0].onEvent({ type: "thought", text: "head\ntail" });
+    await tick();
+    expect(lastFrame() ?? "").toContain("tail");
+    unmount();
+  });
+
+  it("keeps ctrl+o out of the input", async () => {
+    const runner = makeRunner();
+    const { lastFrame, stdin, unmount } = render(
+      <App runner={runner} agentName="Employee" connectionLabel="test" />,
+    );
+    stdin.write("ab");
+    await tick();
+    stdin.write("\x0f"); // Ctrl+O opens the menu
+    await tick();
+    await tick();
+    stdin.write("\x0f"); // Ctrl+O closes it again
+    await tick();
+    await tick();
+    expect(lastFrame() ?? "").toContain("\u276f ab");
+    expect(lastFrame() ?? "").not.toContain("\u276f abo");
+    unmount();
+  });
+
   it("flushes streamed decision text to history on mission-start", async () => {
     const runner = makeRunner();
     const { lastFrame, stdin, unmount } = render(

@@ -172,6 +172,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   const initialMessages = claimInboxMessages(db.raw, 10);
   let pendingInput: { content: string; source: "inbox" | "system" | "wakeup"; images?: string[] } | undefined;
   let pendingFirstDecision: { thinking: string; toolCalls: any[] } | undefined;
+  let streamedFirst = "";
   let missionActive = false;
   if (initialMessages.length > 0) {
     const formatted = initialMessages.map((m) => "[Message from " + m.fromAddress + "]: " + m.content).join("\n\n");
@@ -213,6 +214,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       return;
     }
     const decisionThinking = decisionRes.message?.content || decisionRes.content || "";
+    if (typeof inference.chatStream === "function") {
+      streamedFirst = decisionThinking.split("\n")[0].trim().slice(0, 160);
+    }
     let decisionCalls = decisionRes.toolCalls || [];
     if (decisionCalls.length === 0) {
       // One silent second chance: models sometimes announce action but emit
@@ -312,6 +316,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let stallCount = 0;
   // Echo mirror: normalized recent outputs; re-seeing one means no new info.
   const recentOutputs: string[] = [];
+  const recentShapes: string[] = [];
   // Churn mirror: set_plan rewrites without anything getting finished.
   let setPlanCalls = 0;
   let completedAtLastSetPlan = 0;
@@ -359,11 +364,20 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
   let cycleNotedKey = "";
   // Narration echo cut: an identical announcement is shown once (the full
   // thinking is still saved in the turn).
-  let lastThoughtFirst = "";
-  const emitThoughtOnce = (text: string): void => {
+  let lastThoughtFirst = streamedFirst;
+  let lastShownTool = "";
+  let lastShownTodos = "";
+  const emitThoughtOnce = (text: string, tool: string): void => {
     const first = text.split("\n")[0].trim().slice(0, 160);
-    if (first === "" || first === lastThoughtFirst) return;
+    if (first === "") return;
+    const todosSig = session.todos.map((t) => t.status).join(",");
+    if (first === lastThoughtFirst) return;
+    // Same tool with no plan movement: the announcement would restate the
+    // last one, so stay silent — the step line already shows the action.
+    if (tool === lastShownTool && todosSig === lastShownTodos) return;
     lastThoughtFirst = first;
+    lastShownTool = tool;
+    lastShownTodos = todosSig;
     log(config, "[THOUGHT] " + text.slice(0, 500));
     emit?.({ type: "thought", text: text.slice(0, 500) });
   };
@@ -524,7 +538,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
             db.insertTurn(turn);
           });
           onTurnComplete?.(turn);
-          emitThoughtOnce(thinking);
+          emitThoughtOnce(thinking, "finish");
           turns += 1;
           consecutiveErrors = 0;
           await closeAsFinished();
@@ -600,13 +614,20 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
             " turns. Your method: finish it and check it off, or call finish(stuck) with the reason.";
         }
         const normOut = (obs.stdout || obs.stderr || "").replace(/\s+/g, " ").trim().slice(0, 500);
+        const shapeOut = normOut.replace(/\d[\d,._]*/g, "#");
         if (normOut !== "" && recentOutputs.includes(normOut)) {
           feedback +=
             "\nNote: this exact result was already seen above — no new information. " +
             "Your method: verify once per deliverable, then deliver or call finish.";
+        } else if (shapeOut !== "" && recentShapes.includes(shapeOut)) {
+          feedback +=
+            "\nNote: a same-shaped result was already seen above (only numbers differ) — no new information. " +
+            "Your method: one check per question is enough; deliver what you have or call finish.";
         } else if (normOut !== "") {
           recentOutputs.push(normOut);
           if (recentOutputs.length > 6) recentOutputs.shift();
+          recentShapes.push(shapeOut);
+          if (recentShapes.length > 6) recentShapes.shift();
         }
         if (toolName !== "finish" && /d\u00e9j\u00e0|already/i.test(thinking + " " + (obs.stdout || ""))) {
           feedback +=
@@ -781,7 +802,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
       });
       onTurnComplete?.(turn);
       if (thinking && toolCalls.length > 0) {
-        emitThoughtOnce(thinking);
+        // prevToolName holds this turn's tool here (set at the branch end).
+        emitThoughtOnce(thinking, prevToolName);
       }
       turns += 1;
       consecutiveErrors = 0;

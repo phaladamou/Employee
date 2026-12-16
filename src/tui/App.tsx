@@ -371,6 +371,8 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
   // The event callback is captured at submit time: mirror verbose into a ref
   // so mid-mission toggles still apply.
   const verboseRef = useRef(false);
+  // ink-text-input inserts our ctrl-combo letter: strip exactly that char back.
+  const ctrlPollutionRef = useRef<{ char: string; len: number } | null>(null);
   const setVerbose = useCallback((value: boolean | ((prev: boolean) => boolean)) => {
     setVerboseState((prev) => {
       const next = typeof value === "function" ? (value as (p: boolean) => boolean)(prev) : value;
@@ -622,6 +624,16 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
     return () => clearInterval(timer);
   }, [running]);
 
+  const swallowCtrlChar = (char: string) => {
+    ctrlPollutionRef.current = { char, len: input.length };
+    setTimeout(() => {
+      const p = ctrlPollutionRef.current;
+      ctrlPollutionRef.current = null;
+      if (!p) return;
+      setInput((prev) => (prev.length === p.len + 1 && prev.endsWith(p.char) ? prev.slice(0, -1) : prev));
+    }, 0);
+  };
+
   useInput((inputKey, key) => {
     if (key.ctrl && inputKey === "c") {
       // Ctrl+C stops the running mission; idle Ctrl+C quits as before.
@@ -648,10 +660,12 @@ export function App({ runner, agentName, connectionLabel, debugKeys, initialLine
     if ((key.ctrl && inputKey === "o") || isF2) {
       setMenuOpen((open) => !open);
       setMenuIndex(0);
+      if (key.ctrl) swallowCtrlChar("o");
       return;
     }
     if (key.ctrl && inputKey === "v") {
       setVerbose((v) => !v);
+      swallowCtrlChar("v");
       return;
     }
     // Suggestion list navigation (empty input only, so typing is never hijacked).
