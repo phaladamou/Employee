@@ -95,6 +95,7 @@
   "author": "phaladamou <phaladrien@gmail.com>",
   "files": [
     "dist",
+    "extension",
     "README.md",
     "LICENSE",
     ".env.example"

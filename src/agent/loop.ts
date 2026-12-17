@@ -700,23 +700,23 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
         }
         if (
           toolName === "exec" &&
-          prevToolName === "goto_tab" &&
+          prevToolName === "chrome_ask" &&
           prevToolOk &&
           /now on tab|already on tab/i.test(prevToolOut) &&
           /tasklist|mainwindowtitle|get-process|window title/i.test(String(callArgs.command ?? ""))
         ) {
           feedback +=
-            "\nNote: goto_tab already verified this via window title. " +
+            "\nNote: chrome_ask already verified this — Chrome answered directly. " +
             "Your method: trust its RESULT and call finish — do not re-check with tasklist.";
         }
-        if (toolName === "goto_tab" && obs.success && /tab not found/i.test(obs.stdout || "")) {
+        if (toolName === "chrome_ask" && obs.success && /tab not found/i.test(obs.stdout || "")) {
           const missQuery = String(callArgs.query ?? "").slice(0, 60) || "(empty)";
           const misses = (gotoMissByQuery.get(missQuery) || 0) + 1;
           gotoMissByQuery.set(missQuery, misses);
           if (misses >= 2) {
             feedback +=
-              "\nNote: goto_tab missed \"" + missQuery + "\" twice: the tab does not exist. " +
-              "Your method: one manual ctrl+tab pass, then OPEN the page if still absent — never goto_tab it again.";
+              "\nNote: chrome_ask missed \"" + missQuery + "\" twice: the tab does not exist. " +
+              "Your method: OPEN the page with chrome_ask action=open — never search for it again.";
           }
         }
         recentSuccess.push(obs.success);

@@ -26,6 +26,7 @@ import type { PolicyEngine } from "./policy-engine.js";
 import { sanitizeToolResult, sanitizeInput } from "./injection-defense.js";
 import { decodePng, downscalePx, encodePng, overlayGrid, readPngDimensions } from "./screenshot-grid.js";
 import { createLogger } from "../observability/logger.js";
+import { chromeAsk, ChromeNotConnectedError, chromeExtensionDir, formatChromeReply, type ChromeCommand } from "../chrome/bridge.js";
 
 const logger = createLogger("tools");
 
@@ -342,167 +343,6 @@ export function parseKeySpec(raw: unknown): ParsedKey {
   }
   if (!/^[a-z0-9]$/.test(base) && !NAMED_KEYS.has(base)) fail();
   return { spec: [...modifiers, base].join("+"), modifiers, base };
-}
-
-/** Shell command pressing a key/hotkey in the focused window — pure per platform. */
-const PS_FG_PRELUDE = [
-  'Add-Type @"',
-  "using System;",
-  "using System.Runtime.InteropServices;",
-  "public class EmpFG {",
-  '  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
-  '  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);',
-  "}",
-  '"@',
-  "function Fg-Title { $h = [EmpFG]::GetForegroundWindow(); $p = [uint32]0; [void][EmpFG]::GetWindowThreadProcessId($h, [ref]$p); $g = Get-Process -Id $p -ErrorAction SilentlyContinue; if ($g) { return $g.ProcessName + ' ### ' + $g.MainWindowTitle } else { return '' } }",
-  "function Activate($id) { $ok = $false; for ($a = 0; $a -lt 3 -and -not $ok; $a++) { $ok = [Microsoft.VisualBasic.Interaction]::AppActivate($id); if (-not $ok) { Start-Sleep -Milliseconds 200 } }; return $ok }",
-];
-
-export interface CdpTab {
-  id: string;
-  title: string;
-  url: string;
-  type: string;
-}
-
-/** Exact tab targeting over the Chrome DevTools Protocol (plain HTTP, any OS). Returns null when CDP is unreachable (Chrome needs --remote-debugging-port=9222). */
-export async function tryCdpGotoTab(query: string, opts?: { port?: number; host?: string }): Promise<string | null> {
-  const port = opts?.port ?? (Number(process.env.EMPLOYEE_CDP_PORT ?? 9222) || 9222);
-  const host = opts?.host ?? "127.0.0.1";
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 2000);
-  try {
-    const res = await fetch(`http://${host}:${port}/json/list`, { signal: ctrl.signal });
-    if (!res.ok) return null;
-    const tabs = (await res.json()) as CdpTab[];
-    const pages = tabs.filter((t) => t.type === "page");
-    const q = query.toLowerCase();
-    const hit = pages.find((t) => (t.title || "").toLowerCase().includes(q) || (t.url || "").toLowerCase().includes(q));
-    if (!hit) {
-      const known = pages.map((t) => t.title || t.url).join(" || ").slice(0, 500);
-      return `RESULT: tab not found via CDP. Open tabs: ${known || "(none)"}. If a manual ctrl+tab pass also finds nothing, the tab does not exist — open the page instead of searching again.`;
-    }
-    const act = await fetch(`http://${host}:${port}/json/activate/${hit.id}`, { method: "PUT", signal: ctrl.signal });
-    if (!act.ok) return `RESULT: tab found but CDP activate failed (HTTP ${act.status}).`;
-    return `RESULT: now on tab: ${hit.title || hit.url} — activated via CDP, no further check needed.`;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-export function buildEnableCdpCommand(platform: NodeJS.Platform = process.platform): string {
-  if (platform !== "win32") {
-    throw new Error("enable_cdp relaunches Chrome on Windows only — on this platform, start Chrome yourself with --remote-debugging-port=9222.");
-  }
-  const script = [
-    "$chrome = $null",
-    "try { $chrome = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\chrome.exe' -ErrorAction Stop).'(default)' } catch { }",
-    "if (-not $chrome -or -not (Test-Path $chrome)) {",
-    "  $cands = @($env:ProgramFiles + '/Google/Chrome/Application/chrome.exe', ${env:ProgramFiles(x86)} + '/Google/Chrome/Application/chrome.exe', $env:LOCALAPPDATA + '/Google/Chrome/Application/chrome.exe')",
-    "  foreach ($p in $cands) { if (Test-Path $p) { $chrome = $p; break } }",
-    "}",
-    "if (-not $chrome) { 'RESULT: chrome.exe not found.'; exit }",
-    "Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force",
-    "$w = 0",
-    "while ((Get-Process chrome -ErrorAction SilentlyContinue) -and ($w -lt 60)) { Start-Sleep -Milliseconds 500; $w++ }",
-    "Start-Process $chrome '--remote-debugging-port=9222 --restore-last-session'",
-    "$ready = $false",
-    "for ($i = 0; $i -lt 20; $i++) {",
-    "  Start-Sleep -Seconds 2",
-    "  try { $r = Invoke-WebRequest 'http://127.0.0.1:9222/json/list' -TimeoutSec 2 -UseBasicParsing; if ($r.StatusCode -eq 200) { $ready = $true; break } } catch { }",
-    "}",
-    "if (-not $ready) { 'RESULT: relaunched but CDP did not answer in 40s.'; exit }",
-    "$fixed = 0",
-    "try {",
-    "  $shell = New-Object -ComObject WScript.Shell",
-    "  $dirs = @($env:USERPROFILE + '/Desktop', $env:APPDATA + '/Microsoft/Windows/Start Menu/Programs', $env:APPDATA + '/Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar')",
-    "  foreach ($d in $dirs) {",
-    "    if (-not (Test-Path $d)) { continue }",
-    "    foreach ($f in (Get-ChildItem $d -Filter *.lnk -Recurse -ErrorAction SilentlyContinue)) {",
-    "      $sc = $shell.CreateShortcut($f.FullName)",
-    "      if ($sc.TargetPath -like '*chrome.exe' -and $sc.Arguments -notlike '*remote-debugging-port*') {",
-    "        $sc.Arguments = ($sc.Arguments + ' --remote-debugging-port=9222').Trim()",
-    "        $sc.Save()",
-    "        $fixed++",
-    "      }",
-    "    }",
-    "  }",
-    "} catch { }",
-    "'RESULT: Chrome relaunched with CDP on 9222 (' + $fixed + ' shortcuts updated).'",
-  ].join("\n");
-  const encoded = Buffer.from(script, "utf16le").toString("base64");
-  return `powershell -NoProfile -NonInteractive -EncodedCommand ${encoded}`;
-}
-
-export function buildChromeFrontCommand(platform: NodeJS.Platform = process.platform): string {
-  if (platform !== "win32") {
-    throw new Error("window foreground check needs Windows automation.");
-  }
-  const script = [
-    "Add-Type -AssemblyName Microsoft.VisualBasic",
-    ...PS_FG_PRELUDE,
-    "$chromes = @(Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle })",
-    "if ($chromes.Count -eq 0) { 'RESULT: chrome not running.'; exit }",
-    "$fg = Fg-Title",
-    "if ($fg -like 'chrome ### *') { 'RESULT: chrome already in front: ' + $fg; exit }",
-    "$t = $chromes | Select-Object -First 1",
-    "Activate $t.Id | Out-Null",
-    "$fg = Fg-Title",
-    "if ($fg -like 'chrome ### *') { 'RESULT: chrome foregrounded: ' + $fg; exit }",
-    "'RESULT: could not bring Chrome to front (Windows refused).'",
-  ].join("\n");
-  const encoded = Buffer.from(script, "utf16le").toString("base64");
-  return `powershell -NoProfile -NonInteractive -EncodedCommand ${encoded}`;
-}
-
-export function buildGotoTabCommand(
-  query: string,
-  platform: NodeJS.Platform = process.platform,
-): string {
-  if (platform !== "win32") {
-    const os = platform === "darwin" ? "macOS" : platform === "linux" ? "Linux" : "this platform";
-    throw new Error(`goto_tab switches browser tabs via Windows automation — not supported on ${os}. Foreground the browser once, then key ctrl+tab and read window titles instead.`);
-  }
-  const q = query.replace(/'/g, "''");
-  const typed = q.replace(/([+^%~(){}[\]])/g, "{$1}");
-  const script = [
-    "Add-Type -AssemblyName System.Windows.Forms",
-    "Add-Type -AssemblyName Microsoft.VisualBasic",
-    "$q = '" + q + "'",
-    "$typed = '" + typed + "'",
-    "$chromes = @(Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle })",
-    "if ($chromes.Count -eq 0) { 'RESULT: chrome not running.'; exit }",
-    ...PS_FG_PRELUDE,
-    "$fg = Fg-Title",
-    "if (($fg -like 'chrome ### *') -and ($fg -like ('*### *' + $q + '*'))) { 'RESULT: already on tab in the foreground window: ' + $fg + ' — verified, no further check needed.'; exit }",
-    "$match = $chromes | Where-Object { $_.MainWindowTitle -like ('*' + $q + '*') } | Select-Object -First 1",
-    "$wins = ($chromes | ForEach-Object { $_.MainWindowTitle }) -join ' || '",
-    "if ($match) {",
-    "  Activate $match.Id | Out-Null",
-    "  $fg = Fg-Title",
-    "  if (($fg -like 'chrome ### *') -and ($fg -like ('*### *' + $q + '*'))) { 'RESULT: already on tab, foregrounded window: ' + $fg + ' — verified, no further check needed.'; exit }",
-    "  'RESULT: tab is open but Windows refused to foreground it — click the Chrome window, then call goto_tab again. Windows: ' + $wins; exit",
-    "}",
-    "foreach ($c in $chromes) {",
-    "  Activate $c.Id | Out-Null",
-    "  $fg = Fg-Title",
-    "  if ($fg -notlike 'chrome ### *') { continue }",
-    "  [System.Windows.Forms.SendKeys]::Send('^+a')",
-    "  Start-Sleep -Milliseconds 600",
-    "  [System.Windows.Forms.SendKeys]::Send($typed)",
-    "  Start-Sleep -Milliseconds 600",
-    "  [System.Windows.Forms.SendKeys]::Send('{ENTER}')",
-    "  Start-Sleep -Milliseconds 600",
-    "  $fg = Fg-Title",
-    "  if (($fg -like 'chrome ### *') -and ($fg -like ('*### *' + $q + '*'))) { 'RESULT: now on tab: ' + $fg + ' — verified via window title, no further check needed.'; exit }",
-    "  [System.Windows.Forms.SendKeys]::Send('{ESC}')",
-    "}",
-    "'RESULT: tab not found for query. Windows: ' + $wins + ' If a manual ctrl+tab pass also finds nothing, the tab does not exist — open the page instead of searching again.'",
-  ].join("\n");
-  const encoded = Buffer.from(script, "utf16le").toString("base64");
-  return `powershell -NoProfile -NonInteractive -EncodedCommand ${encoded}`;
 }
 
 export function buildKeyCommand(
@@ -822,95 +662,53 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
       },
     },
     {
-      name: "goto_tab",
+      name: "chrome_ask",
       description:
-        "Go to an already-open browser tab by title in ONE call: exact via Chrome DevTools Protocol when available (Windows: OS fallback otherwise). Opens nothing new — no screenshot, no inspect.",
+        "TALK to Chrome via the Employee Chrome Bridge extension — never pilot it. action=list_tabs lists open tabs; action=activate with query goes to the matching tab; action=open with url opens a page (reuses the matching tab when query matches one). Chrome does the work and answers. Never closes, relaunches, clicks or screenshots Chrome.",
       category: "vm",
       riskLevel: "safe",
       parameters: {
         type: "object",
         properties: {
-          query: { type: "string", description: 'Title substring to find, e.g. "gmail"' },
+          action: { type: "string", description: '"list_tabs", "activate" or "open"' },
+          query: { type: "string", description: 'Tab title/URL word to find, e.g. "gmail" (activate, or open to reuse a tab)' },
+          url: { type: "string", description: 'Page to open, e.g. "https://mail.google.com" (open only)' },
         },
-        required: ["query"],
+        required: ["action"],
       },
-      execute: async (args, ctx) => {
-        const query = ((args as Record<string, unknown>).query ?? "") as string;
-        if (query.trim() === "") {
-          return 'ERROR: goto_tab needs a title query, e.g. {"query": "gmail"}.';
+      execute: async (args) => {
+        const action = String((args as Record<string, unknown>).action ?? "");
+        const query = String((args as Record<string, unknown>).query ?? "").trim();
+        const url = String((args as Record<string, unknown>).url ?? "").trim();
+        let command: ChromeCommand;
+        if (action === "list_tabs") {
+          command = { action: "list_tabs" };
+        } else if (action === "activate") {
+          if (query === "") return 'ERROR: chrome_ask activate needs a query, e.g. {"action":"activate","query":"gmail"}.';
+          command = { action: "activate", query };
+        } else if (action === "open") {
+          if (url === "") return 'ERROR: chrome_ask open needs a url, e.g. {"action":"open","url":"https://mail.google.com"}.';
+          command = query !== "" ? { action: "open", url, query } : { action: "open", url };
+        } else {
+          return 'ERROR: chrome_ask action must be "list_tabs", "activate" or "open".';
         }
-        // Precise path first: CDP activates the exact tab over plain HTTP.
-        const cdp = await tryCdpGotoTab(query);
-        if (cdp !== null) {
-          if (!cdp.startsWith("RESULT: now on tab") || process.platform !== "win32") return cdp;
-          // Tab is exact; make sure its window is visible too (observe only, no typing).
-          const front = await ctx.local.exec(buildChromeFrontCommand(), 90_000);
-          const state = (front.stdout || "").trim().slice(0, 300);
-          if (/already in front|foregrounded/.test(state)) return cdp + " Window: " + state;
-          return cdp + " BUT the Chrome window is not visible (" + (state || "foreground check failed") + ") — tell the user to click the Chrome window.";
-        }
-        // No CDP: Windows falls back to OS automation, other platforms stop honestly.
-        if (process.platform !== "win32") {
-          return "ERROR: goto_tab needs Chrome with --remote-debugging-port=9222 on this platform (unreachable). Start Chrome with that flag, or run on Windows for the OS fallback.";
-        }
-        let command: string;
         try {
-          command = buildGotoTabCommand(query);
-        } catch (err) {
-          return `ERROR: ${err instanceof Error ? err.message : String(err)}`;
-        }
-        const res = await ctx.local.exec(command, 90_000);
-        if (res.exitCode !== 0) {
-          const detail = (res.stderr || res.stdout || "").trim().slice(0, 300);
-          return `ERROR: goto_tab failed (${detail || "exit " + res.exitCode}). CDP was also unreachable (Chrome needs --remote-debugging-port=9222). Fall back: foreground Chrome once, then key ctrl+tab and read window titles.`;
-        }
-        const out = (res.stdout || "").trim().slice(0, 1000);
-        const hint = "\n(CDP unavailable — Chrome needs --remote-debugging-port=9222 for precise targeting.)";
-        return (out !== "" ? out : "goto_tab returned no output — verify with tasklist.") + hint;
-      },
-    },
-    {
-      name: "enable_cdp",
-      description:
-        "Relaunch Chrome with remote debugging for exact tab control (Windows): restores tabs, persists the flag in shortcuts, verifies. Idempotent. Warn: close unsaved web work first — incognito and drafts do not restore.",
-      category: "vm",
-      riskLevel: "caution",
-      parameters: {
-        type: "object",
-        properties: {},
-      },
-      execute: async (_args, ctx) => {
-        const port = Number(process.env.EMPLOYEE_CDP_PORT ?? 9222) || 9222;
-        try {
-          const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort(), 2000);
-          try {
-            const res = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: ctrl.signal });
-            if (res.ok) {
-              const tabs = (await res.json()) as CdpTab[];
-              const pages = tabs.filter((t) => t.type === "page").length;
-              return `RESULT: CDP already on (${port}, ${pages} tabs) — nothing relaunched.`;
-            }
-          } finally {
-            clearTimeout(timer);
+          const reply = await chromeAsk(command);
+          if (!reply.ok && command.action !== "list_tabs" && reply.error && reply.error !== "tab_not_found") {
+            return `ERROR: Chrome answered but could not do it (${reply.error}).`;
           }
-        } catch {
-          // Unreachable: fall through to the relaunch.
+          return formatChromeReply(command, reply);
+        } catch (err) {
+          if (err instanceof ChromeNotConnectedError) {
+            return (
+              "ERROR: I cannot talk to Chrome — the Employee Chrome Bridge extension is not connected. " +
+              "Tell the user to install it once: open chrome://extensions, enable Developer mode, click Load unpacked, select this folder: " +
+              chromeExtensionDir() +
+              " — then retry. Do NOT pilot, close or relaunch Chrome instead."
+            );
+          }
+          return `ERROR: chrome_ask failed (${err instanceof Error ? err.message : String(err)}). Do NOT pilot, close or relaunch Chrome instead.`;
         }
-        if (process.platform !== "win32") {
-          return "ERROR: enable_cdp relaunches Chrome on Windows only. On this platform, start Chrome yourself with --remote-debugging-port=9222.";
-        }
-        const res = await ctx.local.exec(buildEnableCdpCommand(), 240_000);
-        if (res.exitCode !== 0) {
-          const detail = (res.stderr || res.stdout || "").trim().slice(0, 300);
-          return `ERROR: enable_cdp failed (${detail || "exit " + res.exitCode}).`;
-        }
-        const probe = await tryCdpGotoTab("cdp-probe-zzz-no-such-tab");
-        const psOut = (res.stdout || "").trim().slice(0, 500);
-        if (probe === null) {
-          return `ERROR: relaunch ran but CDP is unreachable (${psOut || "no output"}). Start Chrome by hand with --remote-debugging-port=9222 and retry.`;
-        }
-        return psOut + "\n" + probe;
       },
     },
     {
