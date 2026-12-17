@@ -369,7 +369,38 @@ describe("runAgentLoop chaining", () => {
       expect(execCalls).toBe(3);
       const inputs = db.getRecentTurns(10).map((t) => t.input || "");
       expect(inputs.some((i) => i.includes("exact call has now run 3 times"))).toBe(true);
+      expect(inputs.some((i) => i.includes("will not change by asking again"))).toBe(true);
       expect(events.some((e) => e.type === "mission-completed")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("steers to finish on the 2nd identical info call", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      const localStub = {
+        exec: async () => ({ stdout: "", stderr: "", exitCode: 0 }),
+      };
+      const inference = scriptedInference([
+        toolTurn("system_synopsis", {}, "Checking."),
+        toolTurn("system_synopsis", {}, "Checking again."),
+        toolTurn("finish", { status: "done", summary: "Overview delivered." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m8b", "Give me a system overview");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("exact call has now run 2 times"))).toBe(true);
+      expect(inputs.some((i) => i.includes("deliver your answer and call finish"))).toBe(true);
     } finally {
       db.close();
     }

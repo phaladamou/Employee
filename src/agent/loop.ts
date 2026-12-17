@@ -571,11 +571,11 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
           feedback +=
             "\n[Cache: this file is unchanged since your last read, so this is the memoized content \u2014 re-reading it teaches nothing new. Stop checking and finish.]";
         }
-        if (repeatCount >= 3) {
+        if (repeatCount >= 2) {
           feedback +=
             "\nNote: this exact call has now run " +
             repeatCount +
-            " times. Your method: stop re-reading, form a hypothesis and test it by editing.";
+            " times — its answer is already above and will not change by asking again. Your method: use what you already have, deliver your answer and call finish. Repeat a call only when something actually changed since.";
         }
         if (allCheckedBefore && toolName !== "finish") {
           feedback +=
