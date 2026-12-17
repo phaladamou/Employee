@@ -276,6 +276,12 @@ export function formatChromeReply(command: ChromeCommand, reply: ChromeReply): s
     const tabs = reply.tabs ?? [];
     return `RESULT: ${tabs.length} tab(s) open in Chrome: ${formatTabs(tabs)}`;
   }
+  if (!reply.ok && reply.error === "multiple_matches") {
+    return (
+      `RESULT: several tabs match "${command.query ?? ""}": ${formatTabs(reply.tabs)}. ` +
+      "Pick the right one by its URL, then call chrome_ask activate with a more specific query (part of that URL)."
+    );
+  }
   if (!reply.ok || !reply.tab) {
     const known = formatTabs(reply.tabs);
     return (

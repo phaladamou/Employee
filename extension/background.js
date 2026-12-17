@@ -23,13 +23,15 @@ async function listTabs() {
   return tabs.map(tabInfo);
 }
 
-function matches(tab, query) {
+// Ranked matching: a URL hit beats a title-only hit (a chat page ABOUT
+// Gmail is not Gmail). Several candidates in the best tier = ambiguity:
+// Chrome lists them and lets Employee pick by URL, never guesses.
+function findCandidates(tabs, query) {
   const q = String(query || "").toLowerCase();
-  if (!q) return false;
-  return (
-    (tab.title || "").toLowerCase().includes(q) ||
-    (tab.url || "").toLowerCase().includes(q)
-  );
+  if (!q) return [];
+  const urlHits = tabs.filter((tab) => (tab.url || "").toLowerCase().includes(q));
+  if (urlHits.length > 0) return urlHits;
+  return tabs.filter((tab) => (tab.title || "").toLowerCase().includes(q));
 }
 
 async function activateTab(tab) {
@@ -51,12 +53,19 @@ async function handle(message) {
     return { ok: true, tabs };
   }
   if (message.action === "activate") {
-    const hit = tabs.find((tab) => matches(tab, message.query));
-    if (!hit) return { ok: false, error: "tab_not_found", tabs };
-    return { ok: true, tabs, tab: await activateTab(hit) };
+    const candidates = findCandidates(tabs, message.query);
+    if (candidates.length === 0) return { ok: false, error: "tab_not_found", tabs };
+    if (candidates.length > 1) {
+      return { ok: false, error: "multiple_matches", tabs: candidates.map(tabInfo) };
+    }
+    return { ok: true, tabs, tab: await activateTab(candidates[0]) };
   }
   if (message.action === "open") {
-    const hit = message.query ? tabs.find((tab) => matches(tab, message.query)) : null;
+    const candidates = message.query ? findCandidates(tabs, message.query) : [];
+    if (candidates.length > 1) {
+      return { ok: false, error: "multiple_matches", tabs: candidates.map(tabInfo) };
+    }
+    const hit = candidates[0] || null;
     if (hit) return { ok: true, tabs, tab: await activateTab(hit) };
     const created = await chrome.tabs.create({ url: message.url, active: true });
     return { ok: true, tabs, tab: tabInfo(created) };

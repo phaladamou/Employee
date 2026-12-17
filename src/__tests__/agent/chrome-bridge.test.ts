@@ -65,6 +65,21 @@ describe("chrome bridge", () => {
     expect(opened.ok).toBe(true);
     expect(fakeChromeState.opened).toEqual(["https://bank.example/"]);
 
+    // Ambiguity: a chat page ABOUT Gmail must not win over real Gmail.
+    const CHAT = { id: 3, title: "Agent Chrome Gmail réussi - DeepSeek", url: "https://chat.deepseek.com/a/chat/1", active: false, windowId: 1 };
+    setFakeTabs([CHAT, GMAIL]);
+    resetFakeChrome();
+    const ambiguous = await chromeAsk({ action: "activate", query: "gmail" });
+    expect(ambiguous.ok).toBe(false);
+    expect(ambiguous.error).toBe("multiple_matches");
+    expect(formatChromeReply({ action: "activate", query: "gmail" }, ambiguous)).toContain("several tabs match");
+    expect(fakeChromeState.activated).toEqual([]);
+    const picked = await chromeAsk({ action: "activate", query: "mail.google.com" });
+    expect(picked.ok).toBe(true);
+    expect(fakeChromeState.activated).toEqual([2]);
+    setFakeTabs([NEWS, GMAIL]);
+    fakeChromeState.opened = ["https://bank.example/"];
+
     const reused = await chromeAsk({ action: "open", url: "https://mail.google.com/", query: "gmail" });
     expect(reused.ok).toBe(true);
     expect(fakeChromeState.opened).toEqual(["https://bank.example/"]);

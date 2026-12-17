@@ -29,19 +29,26 @@ export async function freePort(): Promise<number> {
 
 function handle(message: { action?: string; query?: string; url?: string }): Record<string, unknown> {
   const tabs = fakeChromeState.tabs;
-  const matches = (tab: FakeTab, query?: string) => {
+  const findCandidates = (query?: string): FakeTab[] => {
     const q = String(query ?? "").toLowerCase();
-    return q !== "" && (tab.title.toLowerCase().includes(q) || tab.url.toLowerCase().includes(q));
+    if (q === "") return [];
+    const urlHits = tabs.filter((tab) => tab.url.toLowerCase().includes(q));
+    if (urlHits.length > 0) return urlHits;
+    return tabs.filter((tab) => tab.title.toLowerCase().includes(q));
   };
   if (message.action === "list_tabs") return { ok: true, tabs };
   if (message.action === "activate") {
-    const hit = tabs.find((t) => matches(t, message.query));
-    if (!hit) return { ok: false, error: "tab_not_found", tabs };
+    const candidates = findCandidates(message.query);
+    if (candidates.length === 0) return { ok: false, error: "tab_not_found", tabs };
+    if (candidates.length > 1) return { ok: false, error: "multiple_matches", tabs: candidates };
+    const hit = candidates[0];
     fakeChromeState.activated.push(hit.id);
     return { ok: true, tabs, tab: { ...hit, active: true } };
   }
   if (message.action === "open") {
-    const hit = message.query ? tabs.find((t) => matches(t, message.query)) : undefined;
+    const candidates = message.query ? findCandidates(message.query) : [];
+    if (candidates.length > 1) return { ok: false, error: "multiple_matches", tabs: candidates };
+    const hit = candidates[0];
     if (hit) {
       fakeChromeState.activated.push(hit.id);
       return { ok: true, tabs, tab: { ...hit, active: true } };

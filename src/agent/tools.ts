@@ -664,7 +664,7 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
     {
       name: "chrome_ask",
       description:
-        "TALK to Chrome via the Employee Chrome Bridge extension — never pilot it. action=list_tabs lists open tabs; action=activate with query goes to the matching tab; action=open with url opens a page (reuses the matching tab when query matches one). Chrome does the work and answers. Never closes, relaunches, clicks or screenshots Chrome.",
+        "TALK to Chrome via the Employee Chrome Bridge extension — never pilot it. action=list_tabs lists open tabs; action=activate with query goes to the matching tab; action=open with url opens a page (reuses the matching tab when query matches one). If several tabs match, Chrome lists them: pick the right one by URL and activate it with a more specific query. Chrome does the work and answers. Never closes, relaunches, clicks or screenshots Chrome.",
       category: "vm",
       riskLevel: "safe",
       parameters: {
@@ -694,7 +694,7 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
         }
         try {
           const reply = await chromeAsk(command);
-          if (!reply.ok && command.action !== "list_tabs" && reply.error && reply.error !== "tab_not_found") {
+          if (!reply.ok && command.action !== "list_tabs" && reply.error && reply.error !== "tab_not_found" && reply.error !== "multiple_matches") {
             return `ERROR: Chrome answered but could not do it (${reply.error}).`;
           }
           return formatChromeReply(command, reply);
