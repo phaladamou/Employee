@@ -9,7 +9,7 @@ import { WorkingMemoryManager } from "../../memory/working.js";
 import { PNG } from "pngjs";
 import { readPngDimensions } from "../../agent/screenshot-grid.js";
 import type { AgentLoopEvent } from "../../agent/loop-events.js";
-import { closedPort, mockCdp, withCdpEnv, type MockCdp } from "./cdp-mock.js";
+import { fakeChromeState, resetFakeChrome, startFakeChrome } from "./chrome-fake.js";
 import type { InferenceClient } from "../../types.js";
 
 function toolTurn(name: string, args: Record<string, unknown>, thinking: string) {
@@ -72,7 +72,15 @@ function inbox(db: { insertInboxMessage: (m: Record<string, string>) => void }, 
   });
 }
 
-// Loop tests run with CDP off: goto_tab takes the OS fallback.
+// Chrome tests run against a fake extension speaking the bridge protocol.
+const CHROME_PORT = 18777;
+const TABS_WITH_GMAIL = [
+  { id: 1, title: "News", url: "https://news.example/", active: true, windowId: 1 },
+  { id: 2, title: "Inbox - Gmail", url: "https://mail.google.com/", active: false, windowId: 1 },
+];
+const TABS_NO_GMAIL = [
+  { id: 1, title: "News", url: "https://news.example/", active: true, windowId: 1 },
+];
 process.env.EMPLOYEE_CDP_PORT = "1";
 
 describe("runAgentLoop chaining", () => {
@@ -1436,17 +1444,18 @@ describe("runAgentLoop chaining", () => {
     }
   });
 
-  it("reaches a tab in one goto_tab call", async () => {
+  it("reaches a tab in one chrome_ask call", async () => {
     const realPlatform = process.platform;
     Object.defineProperty(process, "platform", { value: "win32", configurable: true });
     try {
       const db = createDatabase(tempDbPath());
       try {
+        await startFakeChrome(CHROME_PORT, TABS_WITH_GMAIL);
         const localStub = {
           exec: async () => ({ stdout: "RESULT: now on tab: Gmail", stderr: "", exitCode: 0 }),
         };
         const inference = scriptedInference([
-          toolTurn("goto_tab", { query: "gmail" }, "Going."),
+          toolTurn("chrome_ask", { action: "activate", query: "gmail" }, "Going."),
           toolTurn("finish", { status: "done", summary: "On Gmail." }, "Done."),
           textTurn("all done"),
         ]);
@@ -1461,7 +1470,7 @@ describe("runAgentLoop chaining", () => {
           onEvent: () => {},
         });
         const inputs = db.getRecentTurns(10).map((t) => t.input || "");
-        expect(inputs.some((i) => i.includes("now on tab: Gmail"))).toBe(true);
+        expect(inputs.some((i) => i.includes("now on tab: Inbox - Gmail"))).toBe(true);
       } finally {
         db.close();
       }
@@ -1470,12 +1479,13 @@ describe("runAgentLoop chaining", () => {
     }
   });
 
-  it("refuses tasklist re-verification after goto_tab", async () => {
+  it("refuses tasklist re-verification after chrome_ask", async () => {
     const realPlatform = process.platform;
     Object.defineProperty(process, "platform", { value: "win32", configurable: true });
     try {
       const db = createDatabase(tempDbPath());
       try {
+        await startFakeChrome(CHROME_PORT, TABS_WITH_GMAIL);
         const localStub = {
           exec: async (cmd: string) =>
             cmd.includes("tasklist")
@@ -1483,7 +1493,7 @@ describe("runAgentLoop chaining", () => {
               : { stdout: "RESULT: now on tab: Gmail", stderr: "", exitCode: 0 },
         };
         const inference = scriptedInference([
-          toolTurn("goto_tab", { query: "gmail" }, "Going."),
+          toolTurn("chrome_ask", { action: "activate", query: "gmail" }, "Going."),
           toolTurn("exec", { command: "tasklist" }, "Verifying."),
           toolTurn("finish", { status: "done", summary: "On Gmail." }, "Done."),
           textTurn("all done"),
@@ -1499,7 +1509,7 @@ describe("runAgentLoop chaining", () => {
           onEvent: () => {},
         });
         const inputs = db.getRecentTurns(10).map((t) => t.input || "");
-        expect(inputs.some((i) => i.includes("already verified this via window title"))).toBe(true);
+        expect(inputs.some((i) => i.includes("already verified this — Chrome answered directly"))).toBe(true);
       } finally {
         db.close();
       }
@@ -1508,12 +1518,13 @@ describe("runAgentLoop chaining", () => {
     }
   });
 
-  it("allows investigating after goto_tab reports not-found", async () => {
+  it("allows investigating after chrome_ask reports not-found", async () => {
     const realPlatform = process.platform;
     Object.defineProperty(process, "platform", { value: "win32", configurable: true });
     try {
       const db = createDatabase(tempDbPath());
       try {
+        await startFakeChrome(CHROME_PORT, TABS_NO_GMAIL);
         const localStub = {
           exec: async (cmd: string) =>
             cmd.includes("tasklist")
@@ -1521,7 +1532,7 @@ describe("runAgentLoop chaining", () => {
               : { stdout: "RESULT: tab not found for query.", stderr: "", exitCode: 0 },
         };
         const inference = scriptedInference([
-          toolTurn("goto_tab", { query: "gmail" }, "Going."),
+          toolTurn("chrome_ask", { action: "activate", query: "gmail" }, "Going."),
           toolTurn("exec", { command: "tasklist" }, "Investigating."),
           toolTurn("finish", { status: "done", summary: "Not there." }, "Done."),
           textTurn("all done"),
@@ -1537,7 +1548,7 @@ describe("runAgentLoop chaining", () => {
           onEvent: () => {},
         });
         const inputs = db.getRecentTurns(10).map((t) => t.input || "");
-        expect(inputs.some((i) => i.includes("already verified this via window title"))).toBe(false);
+        expect(inputs.some((i) => i.includes("already verified this — Chrome answered directly"))).toBe(false);
       } finally {
         db.close();
       }
@@ -1553,6 +1564,7 @@ describe("runAgentLoop chaining", () => {
       const db = createDatabase(tempDbPath());
       try {
         let n = 0;
+        await startFakeChrome(CHROME_PORT, TABS_WITH_GMAIL);
         const localStub = {
           exec: async () => {
             n += 1;
@@ -1560,10 +1572,10 @@ describe("runAgentLoop chaining", () => {
           },
         };
         const inference = scriptedInference([
-          toolTurn("goto_tab", { query: "gmail" }, "Going."),
+          toolTurn("chrome_ask", { action: "activate", query: "gmail" }, "Going."),
           toolTurn("inspect", {}, "Looking."),
           toolTurn("exec", { command: "tasklist" }, "Checking."),
-          toolTurn("goto_tab", { query: "gmail" }, "Going."),
+          toolTurn("chrome_ask", { action: "activate", query: "gmail" }, "Going."),
           toolTurn("inspect", {}, "Looking."),
           toolTurn("exec", { command: "echo again" }, "Checking."),
           toolTurn("finish", { status: "done", summary: "On Gmail." }, "Done."),
@@ -1589,19 +1601,20 @@ describe("runAgentLoop chaining", () => {
     }
   });
 
-  it("declares the tab missing after two goto_tab misses", async () => {
+  it("declares the tab missing after two chrome_ask misses", async () => {
     const realPlatform = process.platform;
     Object.defineProperty(process, "platform", { value: "win32", configurable: true });
     try {
       const db = createDatabase(tempDbPath());
       try {
+        await startFakeChrome(CHROME_PORT, TABS_NO_GMAIL);
         const localStub = {
           exec: async () => ({ stdout: "RESULT: tab not found for query.", stderr: "", exitCode: 0 }),
         };
         const inference = scriptedInference([
-          toolTurn("goto_tab", { query: "gmail" }, "Going."),
+          toolTurn("chrome_ask", { action: "activate", query: "gmail" }, "Going."),
           toolTurn("exec", { command: "tasklist" }, "Checking."),
-          toolTurn("goto_tab", { query: "gmail" }, "Going again."),
+          toolTurn("chrome_ask", { action: "activate", query: "gmail" }, "Going again."),
           toolTurn("finish", { status: "done", summary: "Missing." }, "Done."),
           textTurn("all done"),
         ]);
@@ -1825,59 +1838,34 @@ describe("runAgentLoop chaining", () => {
     }
   });
 
-  it("enables CDP mid-mission then hits the tab exactly", async () => {
-    const realPlatform = process.platform;
-    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
-    const port = await closedPort();
-    let mock: MockCdp | null = null;
-    const decode = (cmd: string): string => Buffer.from(cmd.split(" ").pop() as string, "base64").toString("utf16le");
+  it("asks Chrome once and hits the tab exactly", async () => {
+    const db = createDatabase(tempDbPath());
     try {
-      await withCdpEnv(port, async () => {
-        const db = createDatabase(tempDbPath());
-        try {
-          const localStub = {
-            exec: async (cmd: string) => {
-              const ps = decode(cmd);
-              if (ps.includes("restore-last-session")) {
-                mock = await mockCdp(
-                  [{ id: "G", title: "Gmail", url: "https://mail.google.com/", type: "page" }],
-                  { port },
-                );
-                return { stdout: "RESULT: Chrome relaunched with CDP on 9222.", stderr: "", exitCode: 0 };
-              }
-              if (ps.includes("already in front")) {
-                return { stdout: "RESULT: chrome already in front: x", stderr: "", exitCode: 0 };
-              }
-              return { stdout: "RESULT: tab not found for query.", stderr: "", exitCode: 0 };
-            },
-          };
-          const inference = scriptedInference([
-            toolTurn("goto_tab", { query: "gmail" }, "Going."),
-            toolTurn("enable_cdp", {}, "Enabling."),
-            toolTurn("goto_tab", { query: "gmail" }, "Going again."),
-            toolTurn("finish", { status: "done", summary: "On Gmail." }, "Done."),
-            textTurn("all done"),
-          ]);
-          inbox(db, "m50", "Go to the Gmail tab");
-          await runAgentLoop({
-            identity: testIdentity(),
-            config: testConfig(),
-            db,
-            local: localStub as never,
-            inference,
-            skills: [],
-            onEvent: () => {},
-          });
-          const inputs = db.getRecentTurns(10).map((t) => t.input || "");
-          expect(inputs.some((i) => i.includes("now on tab: Gmail"))).toBe(true);
-        } finally {
-          db.close();
-        }
+      resetFakeChrome();
+      await startFakeChrome(CHROME_PORT, TABS_WITH_GMAIL);
+      const localStub = {
+        exec: async () => ({ stdout: "", stderr: "", exitCode: 0 }),
+      };
+      const inference = scriptedInference([
+        toolTurn("chrome_ask", { action: "activate", query: "gmail" }, "Going."),
+        toolTurn("finish", { status: "done", summary: "On Gmail." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m50", "Go to the Gmail tab");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
       });
-      expect(mock?.activated ?? []).toEqual(["G"]);
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("now on tab: Inbox - Gmail"))).toBe(true);
+      expect(fakeChromeState.activated).toEqual([2]);
     } finally {
-      if (mock) await mock.close();
-      Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
+      db.close();
     }
   });
 });
