@@ -109,6 +109,20 @@ describe("chrome_ask tool wiring", () => {
   });
 });
 
+describe("chrome_ask not-connected fact", () => {
+  it("reports the fact and the folder, with no hard-coded script", async () => {
+    await stopFakeChrome();
+    await stopChromeBridge();
+    const tools = createBuiltinTools("test");
+    const local = { exec: async () => ({ stdout: "", stderr: "", exitCode: 0 }) };
+    const res = await executeTool("chrome_ask", { action: "list_tabs" }, tools, toolCtx(local));
+    expect(res.result).toContain("not connected");
+    expect(res.result).toContain(chromeExtensionDir());
+    expect(res.result).not.toContain("Load unpacked");
+    expect(res.result).not.toContain("1. Open");
+  }, 30_000);
+});
+
 describe("removed piloting tools", () => {
   it("goto_tab and enable_cdp no longer exist", () => {
     const names = createBuiltinTools("test").map((t) => t.name);

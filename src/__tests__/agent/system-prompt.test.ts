@@ -32,7 +32,9 @@ describe("system prompt token diet", () => {
       expect(sys).toContain("chrome_ask FIRST");
       expect(sys).toContain("never re-verify");
       expect(sys).toContain("never search twice");
-      expect(sys).toContain("extension is not connected");
+      expect(sys).toContain("missing prerequisite");
+      expect(sys).toContain("guide the user like a helpful human");
+      expect(sys).toContain("what to do next");
       expect(sys).not.toContain("goto_tab");
       expect(sys).not.toContain("enable_cdp");
       expect(sys).toContain("verify from the OS");

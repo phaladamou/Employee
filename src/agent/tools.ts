@@ -702,9 +702,9 @@ export function createBuiltinTools(sandboxId: string): EmployeeTool[] {
           if (err instanceof ChromeNotConnectedError) {
             return (
               "ERROR: I cannot talk to Chrome — the Employee Chrome Bridge extension is not connected. " +
-              "Tell the user to install it once: open chrome://extensions, enable Developer mode, click Load unpacked, select this folder: " +
+              "Extension folder on this machine: " +
               chromeExtensionDir() +
-              " — then retry. Do NOT pilot, close or relaunch Chrome instead."
+              ". Do NOT pilot, close or relaunch Chrome instead."
             );
           }
           return `ERROR: chrome_ask failed (${err instanceof Error ? err.message : String(err)}). Do NOT pilot, close or relaunch Chrome instead.`;
