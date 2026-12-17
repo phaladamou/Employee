@@ -709,6 +709,11 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<void> {
             "\nNote: chrome_ask already verified this — Chrome answered directly. " +
             "Your method: trust its RESULT and call finish — do not re-check with tasklist.";
         }
+        if (toolName === "chrome_ask" && obs.success && /now on tab/i.test(obs.stdout || "")) {
+          feedback +=
+            "\nNote: Chrome already answered — the tab is active and verified. " +
+            "Your method: your next tool is finish. Never call chrome_ask again for this, and do not re-announce it.";
+        }
         if (toolName === "chrome_ask" && obs.success && /tab not found/i.test(obs.stdout || "")) {
           const missQuery = String(callArgs.query ?? "").slice(0, 60) || "(empty)";
           const misses = (gotoMissByQuery.get(missQuery) || 0) + 1;

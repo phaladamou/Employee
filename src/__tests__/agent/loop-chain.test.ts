@@ -1868,6 +1868,38 @@ describe("runAgentLoop chaining", () => {
       db.close();
     }
   });
+
+  it("steers to finish after Chrome answered, no second chrome_ask", async () => {
+    const db = createDatabase(tempDbPath());
+    try {
+      resetFakeChrome();
+      await startFakeChrome(CHROME_PORT, TABS_WITH_GMAIL);
+      const localStub = {
+        exec: async () => ({ stdout: "", stderr: "", exitCode: 0 }),
+      };
+      const inference = scriptedInference([
+        toolTurn("chrome_ask", { action: "activate", query: "gmail" }, "Going."),
+        toolTurn("chrome_ask", { action: "activate", query: "gmail" }, "Confirming."),
+        toolTurn("finish", { status: "done", summary: "On Gmail." }, "Done."),
+        textTurn("all done"),
+      ]);
+      inbox(db, "m51", "Go to the Gmail tab");
+      await runAgentLoop({
+        identity: testIdentity(),
+        config: testConfig(),
+        db,
+        local: localStub as never,
+        inference,
+        skills: [],
+        onEvent: () => {},
+      });
+      const inputs = db.getRecentTurns(10).map((t) => t.input || "");
+      expect(inputs.some((i) => i.includes("your next tool is finish"))).toBe(true);
+      expect(inputs.some((i) => i.includes("Never call chrome_ask again"))).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
 });
 
 describe("isUsefulInspectResult", () => {
