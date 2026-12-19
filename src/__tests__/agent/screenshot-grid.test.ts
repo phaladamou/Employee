@@ -89,7 +89,7 @@ describe("screenshot grid", () => {
     expect(fs.existsSync(gridPath)).toBe(true);
     expect(readPngDimensions(fs.readFileSync(gridPath))).toEqual({ width: 300, height: 200 });
     fs.unlinkSync(gridPath);
-    fs.unlinkSync(path.join(process.cwd(), "last-screenshot.png"));
+    fs.rmSync(path.join(process.cwd(), "last-screenshot.png"), { force: true });
   });
 
   it("downscales wide images, never upscales", () => {
@@ -140,7 +140,7 @@ describe("screenshot grid", () => {
     }
     expect(white).toBeGreaterThan(5);
     fs.unlinkSync(gridPath);
-    fs.unlinkSync(path.join(process.cwd(), "last-screenshot.png"));
+    fs.rmSync(path.join(process.cwd(), "last-screenshot.png"), { force: true });
   });
 
   it("screenshot tool falls back to the clean file when gridding fails", async () => {
@@ -152,6 +152,6 @@ describe("screenshot grid", () => {
     expect(res.result).not.toContain("coordinate overlay");
     const tmpPath = /Screenshot saved: (\S+)/.exec(res.result)?.[1] as string;
     fs.unlinkSync(tmpPath);
-    fs.unlinkSync(path.join(process.cwd(), "last-screenshot.png"));
+    fs.rmSync(path.join(process.cwd(), "last-screenshot.png"), { force: true });
   });
 });
