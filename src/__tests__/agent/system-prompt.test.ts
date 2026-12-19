@@ -36,7 +36,7 @@ describe("system prompt token diet", () => {
       expect(sys).toContain("guide the user like a helpful human");
       expect(sys).toContain("what to do next");
       expect(sys).toContain("general-purpose digital employee");
-      expect(sys).toContain("Runtime policy defines your authority");
+      expect(sys).toContain("Clarify unclear scope; runtime policy sets authority.");
       expect(sys).not.toContain("goto_tab");
       expect(sys).not.toContain("enable_cdp");
       expect(sys).toContain("verify from the OS");
@@ -55,7 +55,7 @@ describe("system prompt token diet", () => {
         isFirstRun: false,
       } as never);
       expect(customMandate).toContain("Coordinate the work assigned by the user.");
-      expect(customMandate).toContain("Runtime policy defines your authority");
+      expect(customMandate).toContain("runtime policy sets authority");
     } finally {
       db.close();
     }
