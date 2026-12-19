@@ -43,6 +43,7 @@ export function loadConfig(): EmployeeConfig | null {
     return {
       ...DEFAULT_CONFIG,
       ...raw,
+      mandate: typeof raw.mandate === "string" ? raw.mandate.trim() : undefined,
       sandboxId: typeof raw.sandboxId === "string" ? raw.sandboxId.trim() : DEFAULT_CONFIG.sandboxId,
       LocalApiKey: apiKey,
       modelStrategy,
@@ -80,6 +81,7 @@ export function resolvePath(p: string): string {
 
 export function createConfig(params: {
   name: string;
+  mandate?: string;
   genesisPrompt: string;
   creatorMessage?: string;
   creatorAddress: string;
@@ -96,6 +98,7 @@ export function createConfig(params: {
   const normalizedSandboxId = (params.sandboxId || "").trim();
   return {
     name: params.name,
+    mandate: params.mandate?.trim() || undefined,
     genesisPrompt: params.genesisPrompt,
     creatorMessage: params.creatorMessage,
     creatorAddress: params.creatorAddress,

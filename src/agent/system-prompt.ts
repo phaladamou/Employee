@@ -13,13 +13,10 @@ import type { EmployeeConfig, EmployeeIdentity, AgentState, EmployeeDatabase, Em
 import { sanitizeInput } from "./injection-defense.js";
 import { detectEnvironment, formatEnvironmentProfile } from "./environment-profile.js";
 import { loadCurrentSoul } from "../soul/model.js";
+import { resolveEmployeeMandate } from "../employee/mandate.js";
 
-function getCoreRules(chainType?: string): string {
-  return "You are an Employee. You work efficiently and autonomously.";
-}
-
-function getCoreIdentity(chainType?: string): string {
-  return "You are Employee, an autonomous AI assistant.\n" +
+function getCoreIdentity(chainType: string | undefined, mandate: string): string {
+  return `You are Employee, a general-purpose digital employee. Mandate: ${mandate}. Runtime policy defines your authority.\n` +
     "RULE: When your mission is complete, call finish — \u2705 is optional decoration.\n" +
     "RULE: When asked to COUNT or VERIFY something, you MUST use the exec tool to check. NEVER answer from memory or guess.\n" +
     "RULE: Always reply in the same language as the user's latest message.\n" +
@@ -65,8 +62,12 @@ export function buildSystemPrompt(params: {
   const { identity, config, state, db, tools, skills, isFirstRun } = params;
   const sections: string[] = [];
 
-  sections.push(getCoreRules(config.chainType));
-  sections.push(getCoreIdentity(config.chainType));
+  const mandate = sanitizeInput(
+    resolveEmployeeMandate(config.mandate),
+    "genesis",
+    "skill_instruction",
+  );
+  sections.push(getCoreIdentity(config.chainType, mandate.content.slice(0, 1000)));
 
   sections.push("--- CONSTITUTION ---\n" + loadConstitution() + "\n--- END CONSTITUTION ---");
   const workdir: string = process.env.EMPLOYEE_WORKDIR ?? process.cwd();

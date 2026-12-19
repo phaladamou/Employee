@@ -64,6 +64,7 @@ export const DEFAULT_SOUL_CONFIG: SoulConfig = {
 
 export interface EmployeeConfig {
   name: string;
+  mandate?: string;
   genesisPrompt: string;
   creatorMessage?: string;
   creatorAddress: string;

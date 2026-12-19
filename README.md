@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="Employee — Build AI workers, not chatbots." width="100%">
+  <img src="docs/assets/banner.png" alt="Employee — Build AI workers, not chatbots." width="100%">
 </p>
 
 <p align="center">
@@ -42,6 +42,8 @@ EMPLOYEE_API_KEY=your-key-here
 ```
 
 To use another provider, set `EMPLOYEE_MODEL` and `EMPLOYEE_BASE_URL` too — see `.env.example` for OpenAI, OpenRouter, and Ollama examples.
+
+Employee is general-purpose by default. Optionally set `EMPLOYEE_MANDATE` in `.env` to describe its ongoing responsibilities; each request remains a separate mission. A mandate does not grant additional tools or permissions.
 
 Then type a mission, for example:
 

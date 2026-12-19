@@ -35,6 +35,8 @@ describe("system prompt token diet", () => {
       expect(sys).toContain("missing prerequisite");
       expect(sys).toContain("guide the user like a helpful human");
       expect(sys).toContain("what to do next");
+      expect(sys).toContain("general-purpose digital employee");
+      expect(sys).toContain("Runtime policy defines your authority");
       expect(sys).not.toContain("goto_tab");
       expect(sys).not.toContain("enable_cdp");
       expect(sys).toContain("verify from the OS");
@@ -42,6 +44,18 @@ describe("system prompt token diet", () => {
       expect(sys).not.toContain("VERIFY a result");
       expect(sys).not.toContain("- exec (vm)");
       expect(sys.length).toBeLessThan(10000);
+
+      const customMandate = buildSystemPrompt({
+        identity: { name: "Employee" },
+        config: { genesisPrompt: "x", mandate: "Coordinate the work assigned by the user." },
+        state: "awake",
+        db,
+        tools,
+        skills: [],
+        isFirstRun: false,
+      } as never);
+      expect(customMandate).toContain("Coordinate the work assigned by the user.");
+      expect(customMandate).toContain("Runtime policy defines your authority");
     } finally {
       db.close();
     }

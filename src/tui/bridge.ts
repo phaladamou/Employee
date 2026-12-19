@@ -28,6 +28,7 @@ export interface TuiContext {
 export interface TuiContextOptions {
   dbPath: string;
   agentName: string;
+  mandate?: string;
   apiKey: string;
   baseUrl: string;
   model: string;
@@ -59,7 +60,8 @@ export function buildTuiContext(opts: TuiContextOptions): TuiContext {
   };
   const config = {
     name: opts.agentName,
-    genesisPrompt: "You are an autonomous AI employee.",
+    mandate: opts.mandate,
+    genesisPrompt: "",
     inferenceModel: opts.model,
     maxTokensPerTurn: 1000,
     dbPath: opts.dbPath,

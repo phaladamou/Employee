@@ -66,7 +66,14 @@ export async function startTui(opts: StartTuiOptions): Promise<void> {
   const baseUrl = process.env.EMPLOYEE_BASE_URL || "https://api.deepseek.com/v1";
   const model = process.env.EMPLOYEE_MODEL || "deepseek-chat";
 
-  const tui = buildTuiContext({ dbPath: opts.dbPath, agentName, apiKey, baseUrl, model });
+  const tui = buildTuiContext({
+    dbPath: opts.dbPath,
+    agentName,
+    mandate: process.env.EMPLOYEE_MANDATE,
+    apiKey,
+    baseUrl,
+    model,
+  });
   const initialLines = opts.resumed ? turnsToLines(tui.db.getRecentTurns(1000)) : [];
 
   const runner: TuiRunner = {

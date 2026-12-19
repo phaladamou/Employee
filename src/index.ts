@@ -209,6 +209,7 @@ async function run(): Promise<void> {
     logger.error("No config found. Please create ~/.Employee/Employee.json");
     process.exit(1);
   }
+  config.mandate = process.env.EMPLOYEE_MANDATE?.trim() || config.mandate;
 
   // Get API key from config or env (any OpenAI-compatible provider)
   const apiKey = process.env.EMPLOYEE_API_KEY;

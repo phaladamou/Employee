@@ -97,6 +97,7 @@ Example:
 ```jsonc
 {
   "name": "Employee",
+  "mandate": "Carry out the work assigned by the user and report verified outcomes.",
   "genesisPrompt": "You are an AI worker.",
   "inferenceModel": "deepseek-chat",
   "maxTokensPerTurn": 4096,
@@ -109,6 +110,7 @@ Example:
 | Parameter          | Description                                            |
 | ------------------ | ------------------------------------------------------ |
 | `name`             | Name of the worker                                     |
+| `mandate`          | Optional standing responsibilities; does not grant additional permissions |
 | `genesisPrompt`    | Initial identity and behavioral instructions           |
 | `inferenceModel`   | Model used for inference                               |
 | `maxTokensPerTurn` | Maximum number of generated tokens per turn            |
